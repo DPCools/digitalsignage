@@ -2,7 +2,7 @@
 // Safe to import from client components (no nodemailer / server-only imports) so
 // the Settings UI can render placeholder chips and seed defaults locally.
 
-export type EmailEvent = 'USER_INVITED' | 'ALERT_TRIGGERED' | 'SCREEN_OFFLINE';
+export type EmailEvent = 'USER_INVITED' | 'ALERT_TRIGGERED' | 'SCREEN_OFFLINE' | 'SCREEN_REGISTERED' | 'SCREEN_RECONNECTED';
 
 export interface EmailPlaceholder {
   key: string;
@@ -337,6 +337,206 @@ export const EMAIL_EVENTS: EmailEventDef[] = [
                     <tr>
                       <td style="padding:6px 0; font-size:13px; color:#92400E;">Last heartbeat</td>
                       <td style="padding:6px 0; font-size:15px; font-weight:600; color:#0B1020;">{{lastHeartbeat}}</td>
+                    </tr>
+                  </table>
+                </td>
+              </tr>
+
+            </table>
+          </td>
+        </tr>
+
+        <!-- Footer -->
+        <tr>
+          <td style="background:#0B1020; padding:24px 40px; font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+            <p style="margin:0 0 4px; font-size:13px; line-height:20px; color:#9CA3AF;">
+              Sent by <strong style="color:#FFFFFF;">Digital SignFlow</strong> · Digital signage, simplified.
+            </p>
+            <p style="margin:0; font-size:12px; line-height:18px; color:#6B7280;">
+              This is an automated screen health notification.
+            </p>
+          </td>
+        </tr>
+
+      </table>
+
+    </td>
+  </tr>
+</table>`,
+  },
+  {
+    event: 'SCREEN_REGISTERED',
+    label: 'New screen added',
+    description: 'Sent when a new screen is registered, with the pairing code used.',
+    hasListRecipients: true,
+    placeholders: [
+      { key: 'screenName', label: 'Screen name' },
+      { key: 'pairingCode', label: 'Pairing code' },
+      { key: 'location', label: 'Location' },
+      { key: 'registeredBy', label: 'Registered by' },
+      { key: 'registeredAt', label: 'Registered at' },
+    ],
+    defaultSubject: 'New screen added: {{screenName}}',
+    defaultBodyHtml: `<div style="display:none; max-height:0; overflow:hidden; mso-hide:all; font-size:1px; line-height:1px; color:#EFF6FF;">
+  {{screenName}} was just added, paired with code {{pairingCode}}.
+</div>
+
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#EFF6FF;">
+  <tr>
+    <td align="center" style="padding:32px 16px;">
+
+      <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px; max-width:600px; background:#FFFFFF; border-radius:16px; overflow:hidden; box-shadow:0 6px 24px rgba(11,16,32,0.08);">
+
+        <!-- Header: dark panel with blue glow -->
+        <tr>
+          <td bgcolor="#0B1020" style="background:#0B1020; background-image:linear-gradient(135deg,#0B1020 0%,#0F1A33 100%); padding:34px 40px;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+              <tr>
+                <td align="left" style="font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+                  <span style="display:inline-block; width:9px; height:9px; background:#3B82F6; border-radius:50%; margin-right:9px; vertical-align:middle; box-shadow:0 0 10px #3B82F6;"></span>
+                  <span style="font-size:20px; font-weight:700; letter-spacing:-0.02em; color:#FFFFFF; vertical-align:middle;">Digital SignFlow</span>
+                </td>
+                <td align="right" style="font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif; font-size:12px; letter-spacing:0.06em; text-transform:uppercase; color:#93C5FD;">
+                  New&nbsp;Screen
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+
+        <tr><td style="height:4px; background:#2563EB; line-height:4px; font-size:4px;">&nbsp;</td></tr>
+
+        <tr>
+          <td style="background:#FFFFFF; padding:40px;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+
+              <tr>
+                <td style="font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+                  <p style="margin:0 0 6px; font-size:14px; font-weight:600; letter-spacing:0.04em; text-transform:uppercase; color:#2563EB;">&#128421;&nbsp; New screen added</p>
+                  <h1 style="margin:0 0 20px; font-size:28px; line-height:34px; font-weight:800; letter-spacing:-0.02em; color:#0B1020;">
+                    {{screenName}}
+                  </h1>
+                  <p style="margin:0 0 28px; font-size:16px; line-height:24px; color:#374151;">
+                    A new screen has been registered on your account.
+                  </p>
+                </td>
+              </tr>
+
+              <!-- Details card -->
+              <tr>
+                <td style="background:#EFF6FF; border:1px solid #BFDBFE; border-radius:12px; padding:20px 24px; font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+                  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                    <tr>
+                      <td style="padding:6px 0; font-size:13px; color:#1E40AF; width:140px;">Pairing code used</td>
+                      <td style="padding:6px 0;">
+                        <span style="display:inline-block; background:#2563EB; color:#FFFFFF; font-size:13px; font-weight:700; padding:4px 12px; border-radius:999px; letter-spacing:0.05em; font-family:monospace;">{{pairingCode}}</span>
+                      </td>
+                    </tr>
+                    <tr>
+                      <td style="padding:6px 0; font-size:13px; color:#1E40AF;">Location</td>
+                      <td style="padding:6px 0; font-size:15px; font-weight:600; color:#0B1020;">{{location}}</td>
+                    </tr>
+                    <tr>
+                      <td style="padding:6px 0; font-size:13px; color:#1E40AF;">Added by</td>
+                      <td style="padding:6px 0; font-size:15px; font-weight:600; color:#0B1020;">{{registeredBy}}</td>
+                    </tr>
+                    <tr>
+                      <td style="padding:6px 0; font-size:13px; color:#1E40AF;">Added at</td>
+                      <td style="padding:6px 0; font-size:15px; font-weight:600; color:#0B1020;">{{registeredAt}}</td>
+                    </tr>
+                  </table>
+                </td>
+              </tr>
+
+            </table>
+          </td>
+        </tr>
+
+        <!-- Footer -->
+        <tr>
+          <td style="background:#0B1020; padding:24px 40px; font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+            <p style="margin:0 0 4px; font-size:13px; line-height:20px; color:#9CA3AF;">
+              Sent by <strong style="color:#FFFFFF;">Digital SignFlow</strong> · Digital signage, simplified.
+            </p>
+            <p style="margin:0; font-size:12px; line-height:18px; color:#6B7280;">
+              This is an automated screen registration notification.
+            </p>
+          </td>
+        </tr>
+
+      </table>
+
+    </td>
+  </tr>
+</table>`,
+  },
+  {
+    event: 'SCREEN_RECONNECTED',
+    label: 'Screen reconnected',
+    description: 'Sent when a screen comes back online after being marked offline.',
+    hasListRecipients: true,
+    placeholders: [
+      { key: 'screenName', label: 'Screen name' },
+      { key: 'location', label: 'Location' },
+      { key: 'reconnectedAt', label: 'Reconnected at' },
+    ],
+    defaultSubject: 'Screen back online: {{screenName}}',
+    defaultBodyHtml: `<div style="display:none; max-height:0; overflow:hidden; mso-hide:all; font-size:1px; line-height:1px; color:#F0FDF4;">
+  {{screenName}} is back online.
+</div>
+
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#F0FDF4;">
+  <tr>
+    <td align="center" style="padding:32px 16px;">
+
+      <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px; max-width:600px; background:#FFFFFF; border-radius:16px; overflow:hidden; box-shadow:0 6px 24px rgba(11,16,32,0.08);">
+
+        <!-- Header: dark panel with green glow -->
+        <tr>
+          <td bgcolor="#0B1020" style="background:#0B1020; background-image:linear-gradient(135deg,#0B1020 0%,#0F1F16 100%); padding:34px 40px;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+              <tr>
+                <td align="left" style="font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+                  <span style="display:inline-block; width:9px; height:9px; background:#22C55E; border-radius:50%; margin-right:9px; vertical-align:middle; box-shadow:0 0 10px #22C55E;"></span>
+                  <span style="font-size:20px; font-weight:700; letter-spacing:-0.02em; color:#FFFFFF; vertical-align:middle;">Digital SignFlow</span>
+                </td>
+                <td align="right" style="font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif; font-size:12px; letter-spacing:0.06em; text-transform:uppercase; color:#86EFAC;">
+                  Back&nbsp;Online
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+
+        <tr><td style="height:4px; background:#16A34A; line-height:4px; font-size:4px;">&nbsp;</td></tr>
+
+        <tr>
+          <td style="background:#FFFFFF; padding:40px;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+
+              <tr>
+                <td style="font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+                  <p style="margin:0 0 6px; font-size:14px; font-weight:600; letter-spacing:0.04em; text-transform:uppercase; color:#16A34A;">&#9989;&nbsp; Screen reconnected</p>
+                  <h1 style="margin:0 0 20px; font-size:28px; line-height:34px; font-weight:800; letter-spacing:-0.02em; color:#0B1020;">
+                    {{screenName}}
+                  </h1>
+                  <p style="margin:0 0 28px; font-size:16px; line-height:24px; color:#374151;">
+                    This screen is back online and sending heartbeats again.
+                  </p>
+                </td>
+              </tr>
+
+              <!-- Details card -->
+              <tr>
+                <td style="background:#F0FDF4; border:1px solid #BBF7D0; border-radius:12px; padding:20px 24px; font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+                  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                    <tr>
+                      <td style="padding:6px 0; font-size:13px; color:#166534; width:140px;">Location</td>
+                      <td style="padding:6px 0; font-size:15px; font-weight:600; color:#0B1020;">{{location}}</td>
+                    </tr>
+                    <tr>
+                      <td style="padding:6px 0; font-size:13px; color:#166534;">Reconnected</td>
+                      <td style="padding:6px 0; font-size:15px; font-weight:600; color:#0B1020;">{{reconnectedAt}}</td>
                     </tr>
                   </table>
                 </td>

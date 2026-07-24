@@ -5,7 +5,7 @@ import { EMAIL_EVENTS, EMAIL_EVENT_MAP, renderTemplate } from '@/lib/email-event
 import { loadSmtpConfig } from '@/lib/email-templates';
 import { sendEmail } from '@/lib/email';
 
-const EVENT_ENUM = z.enum(['USER_INVITED', 'ALERT_TRIGGERED', 'SCREEN_OFFLINE']);
+const EVENT_ENUM = z.enum(['USER_INVITED', 'ALERT_TRIGGERED', 'SCREEN_OFFLINE', 'SCREEN_REGISTERED', 'SCREEN_RECONNECTED']);
 
 export const emailTemplatesRouter = router({
   // Seed-on-read: create a row for any event that doesn't have one yet, using the

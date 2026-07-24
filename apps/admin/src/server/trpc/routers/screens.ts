@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { router, tenantProcedure, adminProcedure } from '../init';
 import { TRPCError } from '@trpc/server';
 import { isPairingCodeExpired } from '@/lib/pairing';
+import { resolveListEmails, sendEventEmail } from '@/lib/email-templates';
 
 export const screensRouter = router({
   list: tenantProcedure.query(({ ctx }) =>
@@ -83,6 +84,7 @@ export const screensRouter = router({
           uniqueCode: input.code,
           groupId: input.groupId,
         },
+        include: { group: { select: { name: true, location: true } } },
       });
 
       // Atomic claim: updateMany checks orgSlug is still null to prevent TOCTOU race
@@ -95,6 +97,25 @@ export const screensRouter = router({
         await ctx.db.screen.delete({ where: { id: screen.id } });
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'Pairing code already used' });
       }
+
+      // Email the org about the new screen (fire-and-forget).
+      const db = ctx.db;
+      const location = screen.group ? (screen.group.location || screen.group.name) : '—';
+      const registeredBy = ctx.session.user.name ?? ctx.session.user.email;
+      void (async () => {
+        const tpl = await db.emailTemplate.findUnique({
+          where: { event: 'SCREEN_REGISTERED' },
+          select: { recipientListIds: true },
+        });
+        const recipients = await resolveListEmails(db, tpl?.recipientListIds ?? []);
+        await sendEventEmail(db, 'SCREEN_REGISTERED', {
+          screenName: input.name,
+          pairingCode: input.code,
+          location,
+          registeredBy,
+          registeredAt: new Date().toLocaleString('en-GB'),
+        }, recipients);
+      })().catch((err) => console.error('[email] SCREEN_REGISTERED dispatch failed:', err));
 
       return screen;
     }),
