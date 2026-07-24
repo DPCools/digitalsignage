@@ -9,6 +9,7 @@ let started = false;
 export function startCronJobs() {
   if (started) return;
   started = true;
+  console.log('[cron] started');
 
   // Every minute: expire emergency alerts and mark screens offline if no heartbeat for 2 minutes
   cron.schedule('* * * * *', async () => {
@@ -71,6 +72,8 @@ export function startCronJobs() {
             });
 
             if (goingOffline.length > 0) {
+              console.log(`[cron] ${slug}: marking offline: ${goingOffline.map((s) => s.name).join(', ')}`);
+
               await db.screen.updateMany({
                 where: { id: { in: goingOffline.map((s) => s.id) } },
                 data: { isOnline: false },
@@ -88,6 +91,7 @@ export function startCronJobs() {
                 const legacy = await db.orgSetting.findUnique({ where: { key: 'smtp_notification_emails' } });
                 recipients = (legacy?.value ?? '').split(',').map((e) => e.trim()).filter(Boolean);
               }
+              console.log(`[cron] ${slug}: SCREEN_OFFLINE recipientListIds=${JSON.stringify(offlineTpl?.recipientListIds ?? [])} resolved ${recipients.length} recipient(s)`);
 
               if (recipients.length > 0) {
                 for (const screen of goingOffline) {

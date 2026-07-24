@@ -58,7 +58,9 @@ async function getTemplateContent(
 // Renders and sends a templated event email. Best-effort: returns silently (never
 // throws) when there are no recipients, the template is disabled, or SMTP is not
 // configured, and logs — but does not surface — any send failure so the calling
-// action (invite, alert, offline-mark) is never blocked by email.
+// action (invite, alert, offline-mark) is never blocked by email. Every exit path
+// (including the silent no-ops) logs a one-line reason so a "why didn't this
+// email arrive" investigation doesn't have to guess between "skipped" and "sent".
 export async function sendEventEmail(
   db: TenantPrismaClient,
   event: EmailEvent,
@@ -67,17 +69,27 @@ export async function sendEventEmail(
 ): Promise<void> {
   try {
     const to = [...new Set(recipients.map((r) => r.trim()).filter(Boolean))];
-    if (to.length === 0) return;
+    if (to.length === 0) {
+      console.log(`[email] ${event} skipped: no recipients (${recipients.length} passed in)`);
+      return;
+    }
 
     const tpl = await getTemplateContent(db, event);
-    if (!tpl.enabled) return;
+    if (!tpl.enabled) {
+      console.log(`[email] ${event} skipped: template disabled`);
+      return;
+    }
 
     const config = loadSmtpConfig();
-    if (!config) return;
+    if (!config) {
+      console.log(`[email] ${event} skipped: SMTP not configured`);
+      return;
+    }
 
     const subject = renderTemplate(tpl.subject, vars, { escape: false });
     const html = renderTemplate(tpl.bodyHtml, vars, { escape: true });
     await sendEmail(config, to, subject, html);
+    console.log(`[email] ${event} sent to ${to.length} recipient(s)`);
   } catch (err) {
     console.error(`[email] ${event} send failed:`, err);
   }
