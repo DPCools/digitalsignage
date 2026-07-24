@@ -42,6 +42,14 @@ function TemplateCard({
     body !== row.bodyHtml ||
     JSON.stringify(listIds) !== JSON.stringify(row.recipientListIds);
 
+  // Placeholders like {{membersName}} that don't exist for this event render as
+  // literal, unsubstituted text in the sent email (renderTemplate leaves unknown
+  // tokens untouched on purpose, so a typo is visible instead of silently blank) —
+  // surface that here instead of only discovering it in an actual inbox.
+  const knownKeys = new Set(def.placeholders.map((p) => p.key));
+  const usedKeys = [...`${subject} ${body}`.matchAll(/\{\{\s*(\w+)\s*\}\}/g)].map((m) => m[1]);
+  const unknownKeys = [...new Set(usedKeys.filter((k) => !knownKeys.has(k)))];
+
   function insertPlaceholder(key: string) {
     const el = bodyRef.current;
     const token = `{{${key}}}`;
@@ -113,6 +121,11 @@ function TemplateCard({
             </button>
           ))}
         </div>
+        {unknownKeys.length > 0 && (
+          <p className="text-xs text-amber-400">
+            ⚠ Unknown placeholder{unknownKeys.length !== 1 ? 's' : ''} — will show as literal text in the sent email: {unknownKeys.map((k) => `{{${k}}}`).join(', ')}
+          </p>
+        )}
       </div>
 
       {def.hasListRecipients && (
@@ -130,7 +143,7 @@ function TemplateCard({
                     type="button"
                     onClick={() => toggleList(l.id)}
                     className={`rounded-full px-2.5 py-0.5 text-xs border transition-colors ${
-                      on ? 'border-blue-500 bg-blue-600/20 text-blue-300' : 'border-gray-700 bg-gray-800 text-gray-400 hover:text-gray-200'
+                      on ? 'border-green-500 bg-green-600/20 text-green-300' : 'border-red-800/60 bg-red-950/20 text-red-400/80 hover:text-red-300'
                     }`}
                   >
                     {l.name}
