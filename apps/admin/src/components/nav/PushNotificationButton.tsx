@@ -28,6 +28,7 @@ export function PushNotificationButton() {
   const [subscribed, setSubscribed] = useState(false);
   const [loading, setLoading] = useState(false);
   const [reg, setReg] = useState<ServiceWorkerRegistration | null>(null);
+  const [error, setError] = useState('');
 
   const subscribe = trpc.push.subscribe.useMutation();
   const unsubscribe = trpc.push.unsubscribe.useMutation();
@@ -44,8 +45,12 @@ export function PushNotificationButton() {
   }, []);
 
   async function handleToggle() {
-    if (!reg) return;
+    if (!reg) {
+      setError('Service worker not ready yet — try again in a moment.');
+      return;
+    }
     setLoading(true);
+    setError('');
     try {
       if (subscribed) {
         const sub = await reg.pushManager.getSubscription();
@@ -56,14 +61,30 @@ export function PushNotificationButton() {
         setSubscribed(false);
       } else {
         const permission = await Notification.requestPermission();
-        if (permission !== 'granted') return;
-        const vapidKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY!;
+        if (permission !== 'granted') {
+          setError('Notifications are blocked for this site — allow them via the browser\'s site settings, then try again.');
+          return;
+        }
+        const vapidKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+        if (!vapidKey) {
+          setError('Push isn\'t configured on the server yet (missing VAPID key).');
+          return;
+        }
         const sub = await reg.pushManager.subscribe({
           userVisibleOnly: true,
           applicationServerKey: urlBase64ToUint8Array(vapidKey),
         });
         await subscribe.mutateAsync(subToInput(sub));
         setSubscribed(true);
+      }
+    } catch (err) {
+      // "push service error" specifically means the browser couldn't reach
+      // the push backend (e.g. Google's FCM) — almost always a network/
+      // firewall block, not something fixable from this app's code.
+      if (err instanceof Error && /push service error/i.test(err.message)) {
+        setError('Could not reach the push notification service — likely blocked by a firewall on this network. Try a different network, or ask IT to allow it.');
+      } else {
+        setError(err instanceof Error ? err.message : 'Failed to update push notifications.');
       }
     } finally {
       setLoading(false);
@@ -73,20 +94,23 @@ export function PushNotificationButton() {
   if (!supported) return null;
 
   return (
-    <button
-      onClick={handleToggle}
-      disabled={loading}
-      title={subscribed ? 'Disable screen offline alerts' : 'Enable screen offline alerts'}
-      className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm text-gray-400 hover:bg-gray-800 hover:text-white disabled:opacity-50 w-full"
-    >
-      {loading ? (
-        <Loader2 className="h-4 w-4 animate-spin" />
-      ) : subscribed ? (
-        <Bell className="h-4 w-4" />
-      ) : (
-        <BellOff className="h-4 w-4" />
-      )}
-      {subscribed ? 'Alerts on' : 'Alerts off'}
-    </button>
+    <div className="w-full">
+      <button
+        onClick={handleToggle}
+        disabled={loading}
+        title={subscribed ? 'Disable screen offline alerts' : 'Enable screen offline alerts'}
+        className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm text-gray-400 hover:bg-gray-800 hover:text-white disabled:opacity-50 w-full"
+      >
+        {loading ? (
+          <Loader2 className="h-4 w-4 animate-spin" />
+        ) : subscribed ? (
+          <Bell className="h-4 w-4" />
+        ) : (
+          <BellOff className="h-4 w-4" />
+        )}
+        {subscribed ? 'Alerts on' : 'Alerts off'}
+      </button>
+      {error && <p className="px-3 pb-1 text-xs text-red-400">{error}</p>}
+    </div>
   );
 }
