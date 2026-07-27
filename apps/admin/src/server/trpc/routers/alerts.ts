@@ -3,6 +3,7 @@ import { router, tenantProcedure, adminProcedure } from '../init';
 import { emitToOrg, emitToScreen } from '@/server/socket';
 import { pushAlertAudio, stopAlertAudio } from '@/lib/audio-bridge';
 import { resolveListEmails, sendEventEmail, getBaseUrl, getOrgName } from '@/lib/email-templates';
+import { sendPushToOrg } from '@/lib/webpush';
 import type { EmergencyAlertConfig } from '@signflow/types';
 
 export const alertsRouter = router({
@@ -74,6 +75,12 @@ export const alertsRouter = router({
           alertLink: `${getBaseUrl()}/alerts`,
         }, recipients);
       })().catch((err) => console.error('[email] ALERT_TRIGGERED dispatch failed:', err));
+
+      void sendPushToOrg(orgSlug, 'ALERT_TRIGGERED', {
+        title: `[${alert.severity}] ${alert.title}`,
+        body: alert.message,
+        url: `${getBaseUrl()}/alerts`,
+      });
 
       return alert;
     }),

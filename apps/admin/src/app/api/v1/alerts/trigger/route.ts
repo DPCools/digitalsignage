@@ -7,6 +7,7 @@ import { rateLimit } from '@/lib/rate-limit';
 import { emitToOrg, emitToScreen } from '@/server/socket';
 import { pushAlertAudio, stopAlertAudio } from '@/lib/audio-bridge';
 import { resolveListEmails, sendEventEmail, getBaseUrl, getOrgName } from '@/lib/email-templates';
+import { sendPushToOrg } from '@/lib/webpush';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -247,6 +248,12 @@ async function handleTrigger(req: NextRequest): Promise<NextResponse> {
       alertLink: `${getBaseUrl()}/alerts`,
     }, recipients);
   })().catch((err) => console.error('[email] ALERT_TRIGGERED dispatch failed:', err));
+
+  void sendPushToOrg(orgSlug, 'ALERT_TRIGGERED', {
+    title: `[${alert.severity}] ${alert.title}`,
+    body: alert.message,
+    url: `${getBaseUrl()}/alerts`,
+  });
 
   // Update lastUsedAt
   await db.apiKey.update({ where: { id: apiKey.id }, data: { lastUsedAt: new Date() } });
