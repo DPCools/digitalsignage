@@ -174,6 +174,8 @@ export const EMAIL_EVENTS: EmailEventDef[] = [
       { key: 'severity', label: 'Severity' },
       { key: 'triggeredAt', label: 'Triggered at' },
       { key: 'screens', label: 'Target screens' },
+      { key: 'orgName', label: 'Organisation' },
+      { key: 'alertLink', label: 'View alerts link' },
     ],
     defaultSubject: '[{{severity}}] {{alertTitle}}',
     defaultBodyHtml: `<div style="display:none; max-height:0; overflow:hidden; mso-hide:all; font-size:1px; line-height:1px; color:#FEF2F2;">
@@ -239,7 +241,29 @@ export const EMAIL_EVENTS: EmailEventDef[] = [
                       <td style="padding:6px 0; font-size:13px; color:#7F1D1D;">Screens</td>
                       <td style="padding:6px 0; font-size:15px; font-weight:600; color:#0B1020;">{{screens}}</td>
                     </tr>
+                    <tr>
+                      <td style="padding:6px 0; font-size:13px; color:#7F1D1D;">Organisation</td>
+                      <td style="padding:6px 0; font-size:15px; font-weight:600; color:#0B1020;">{{orgName}}</td>
+                    </tr>
                   </table>
+                </td>
+              </tr>
+
+              <!-- CTA button (bulletproof for Outlook) -->
+              <tr>
+                <td align="center" style="padding:32px 0 8px;">
+                  <!--[if mso]>
+                  <v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="{{alertLink}}" style="height:52px;v-text-anchor:middle;width:260px;" arcsize="24%" strokecolor="#DC2626" fillcolor="#DC2626">
+                    <w:anchorlock/>
+                    <center style="color:#ffffff;font-family:'Segoe UI',Arial,sans-serif;font-size:16px;font-weight:bold;">View alert</center>
+                  </v:roundrect>
+                  <![endif]-->
+                  <!--[if !mso]><!-->
+                  <a href="{{alertLink}}" target="_blank"
+                     style="display:inline-block; background:#DC2626; color:#FFFFFF; font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif; font-size:16px; font-weight:700; line-height:52px; text-align:center; text-decoration:none; padding:0 40px; border-radius:12px; letter-spacing:0.01em;">
+                    View alert
+                  </a>
+                  <!--<![endif]-->
                 </td>
               </tr>
 
@@ -275,6 +299,8 @@ export const EMAIL_EVENTS: EmailEventDef[] = [
       { key: 'location', label: 'Location' },
       { key: 'offlineAt', label: 'Went offline' },
       { key: 'lastHeartbeat', label: 'Last heartbeat' },
+      { key: 'orgName', label: 'Organisation' },
+      { key: 'dashboardLink', label: 'View screen link' },
     ],
     defaultSubject: 'Screen offline: {{screenName}}',
     defaultBodyHtml: `<div style="display:none; max-height:0; overflow:hidden; mso-hide:all; font-size:1px; line-height:1px; color:#FFFBEB;">
@@ -338,7 +364,29 @@ export const EMAIL_EVENTS: EmailEventDef[] = [
                       <td style="padding:6px 0; font-size:13px; color:#92400E;">Last heartbeat</td>
                       <td style="padding:6px 0; font-size:15px; font-weight:600; color:#0B1020;">{{lastHeartbeat}}</td>
                     </tr>
+                    <tr>
+                      <td style="padding:6px 0; font-size:13px; color:#92400E;">Organisation</td>
+                      <td style="padding:6px 0; font-size:15px; font-weight:600; color:#0B1020;">{{orgName}}</td>
+                    </tr>
                   </table>
+                </td>
+              </tr>
+
+              <!-- CTA button (bulletproof for Outlook) -->
+              <tr>
+                <td align="center" style="padding:32px 0 8px;">
+                  <!--[if mso]>
+                  <v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="{{dashboardLink}}" style="height:52px;v-text-anchor:middle;width:260px;" arcsize="24%" strokecolor="#D97706" fillcolor="#D97706">
+                    <w:anchorlock/>
+                    <center style="color:#ffffff;font-family:'Segoe UI',Arial,sans-serif;font-size:16px;font-weight:bold;">View screen</center>
+                  </v:roundrect>
+                  <![endif]-->
+                  <!--[if !mso]><!-->
+                  <a href="{{dashboardLink}}" target="_blank"
+                     style="display:inline-block; background:#D97706; color:#FFFFFF; font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif; font-size:16px; font-weight:700; line-height:52px; text-align:center; text-decoration:none; padding:0 40px; border-radius:12px; letter-spacing:0.01em;">
+                    View screen
+                  </a>
+                  <!--<![endif]-->
                 </td>
               </tr>
 

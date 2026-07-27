@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { router, tenantProcedure, adminProcedure } from '../init';
 import { emitToOrg, emitToScreen } from '@/server/socket';
 import { pushAlertAudio, stopAlertAudio } from '@/lib/audio-bridge';
-import { resolveListEmails, sendEventEmail } from '@/lib/email-templates';
+import { resolveListEmails, sendEventEmail, getBaseUrl, getOrgName } from '@/lib/email-templates';
 import type { EmergencyAlertConfig } from '@signflow/types';
 
 export const alertsRouter = router({
@@ -58,14 +58,20 @@ export const alertsRouter = router({
 
       // Email the alert to its assigned recipient lists (fire-and-forget).
       const db = ctx.db;
+      const orgSlug = ctx.orgSlug;
       void (async () => {
-        const recipients = await resolveListEmails(db, alert.recipientListIds);
+        const [recipients, orgName] = await Promise.all([
+          resolveListEmails(db, alert.recipientListIds),
+          getOrgName(orgSlug),
+        ]);
         await sendEventEmail(db, 'ALERT_TRIGGERED', {
           alertTitle: alert.title,
           alertMessage: alert.message,
           severity: alert.severity,
           triggeredAt: alert.createdAt.toLocaleString('en-GB'),
           screens: alert.screenIds.length === 0 ? 'All screens' : `${alert.screenIds.length} screen(s)`,
+          orgName,
+          alertLink: `${getBaseUrl()}/alerts`,
         }, recipients);
       })().catch((err) => console.error('[email] ALERT_TRIGGERED dispatch failed:', err));
 

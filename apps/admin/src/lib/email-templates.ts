@@ -1,10 +1,27 @@
-import type { TenantPrismaClient } from '@signflow/db';
+import { publicClient, type TenantPrismaClient } from '@signflow/db';
 import { buildSmtpConfig, sendEmail, type SmtpConfig } from './email';
 import {
   EMAIL_EVENT_MAP,
   renderTemplate,
   type EmailEvent,
 } from './email-events';
+
+// Base URL for building dashboard/action links in emails — same env vars used
+// for the invite link (apps/admin/src/server/trpc/routers/users.ts).
+export function getBaseUrl(): string {
+  return process.env.AUTH_URL ?? process.env.NEXTAUTH_URL ?? '';
+}
+
+// Looks up an org's display name from its slug, for the {{orgName}} placeholder
+// available across event emails. Falls back to the slug itself if not found,
+// so a lookup miss never blanks the placeholder entirely.
+export async function getOrgName(orgSlug: string): Promise<string> {
+  const org = await publicClient.organization.findUnique({
+    where: { slug: orgSlug },
+    select: { name: true },
+  });
+  return org?.name ?? orgSlug;
+}
 
 // Loads SMTP config from environment variables — one hardcoded server for the
 // whole deployment, no longer per-org/DB-configurable via the settings UI.

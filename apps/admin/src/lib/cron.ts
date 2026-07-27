@@ -1,7 +1,7 @@
 import cron from 'node-cron';
 import { publicClient, getTenantClient } from '@signflow/db';
 import { emitToOrg, emitToScreen } from '@/server/socket';
-import { resolveListEmails, sendEventEmail } from '@/lib/email-templates';
+import { resolveListEmails, sendEventEmail, getBaseUrl } from '@/lib/email-templates';
 import { stopAlertAudio } from '@/lib/audio-bridge';
 
 let started = false;
@@ -14,10 +14,10 @@ export function startCronJobs() {
   // Every minute: expire emergency alerts and mark screens offline if no heartbeat for 2 minutes
   cron.schedule('* * * * *', async () => {
     try {
-      const orgs = await publicClient.organization.findMany({ select: { slug: true } });
+      const orgs = await publicClient.organization.findMany({ select: { slug: true, name: true } });
 
       await Promise.allSettled(
-        orgs.map(async ({ slug }) => {
+        orgs.map(async ({ slug, name: orgName }) => {
           try {
             const db = getTenantClient(slug);
 
@@ -103,6 +103,8 @@ export function startCronJobs() {
                     location,
                     offlineAt: now.toLocaleString('en-GB'),
                     lastHeartbeat: screen.lastHeartbeat ? screen.lastHeartbeat.toLocaleString('en-GB') : '—',
+                    orgName,
+                    dashboardLink: `${getBaseUrl()}/screens/${screen.id}`,
                   }, recipients);
                 }
               }

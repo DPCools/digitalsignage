@@ -6,7 +6,7 @@ import { isSafeOrgSlug, isSafeId } from '@/lib/player-auth';
 import { rateLimit } from '@/lib/rate-limit';
 import { emitToOrg, emitToScreen } from '@/server/socket';
 import { pushAlertAudio, stopAlertAudio } from '@/lib/audio-bridge';
-import { resolveListEmails, sendEventEmail } from '@/lib/email-templates';
+import { resolveListEmails, sendEventEmail, getBaseUrl, getOrgName } from '@/lib/email-templates';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -168,13 +168,18 @@ async function handleTrigger(req: NextRequest): Promise<NextResponse> {
 
   // Email the alert to the template's recipient lists (fire-and-forget).
   void (async () => {
-    const recipients = await resolveListEmails(db, alert.recipientListIds);
+    const [recipients, orgName] = await Promise.all([
+      resolveListEmails(db, alert.recipientListIds),
+      getOrgName(orgSlug),
+    ]);
     await sendEventEmail(db, 'ALERT_TRIGGERED', {
       alertTitle: alert.title,
       alertMessage: alert.message,
       severity: alert.severity,
       triggeredAt: alert.createdAt.toLocaleString('en-GB'),
       screens: alert.screenIds.length === 0 ? 'All screens' : `${alert.screenIds.length} screen(s)`,
+      orgName,
+      alertLink: `${getBaseUrl()}/alerts`,
     }, recipients);
   })().catch((err) => console.error('[email] ALERT_TRIGGERED dispatch failed:', err));
 
