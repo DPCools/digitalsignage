@@ -44,11 +44,19 @@ COPY --from=builder --chown=nextjs:nodejs /app/packages/db/prisma/tenant-migrati
 # `next` itself, which broke the container outright. Copying the resolved
 # packages in at the filesystem level afterward is purely additive and
 # never triggers that reconciliation.
+#
+# web-push is a different case — it IS reachable through Next's own trace
+# graph (imported by apps/admin/src/lib/webpush.ts, imported by cron.ts,
+# imported by the /api/health route), so in principle Next's tracer should
+# include it. In practice it doesn't end up in .next/standalone/node_modules
+# (confirmed empirically: absent from the built image even after a from-
+# scratch --no-cache build), so it needs the same manual treatment.
 RUN mkdir -p /tmp/gateway-deps && cd /tmp/gateway-deps && \
     npm install --no-save --omit=dev \
       socket.io@4.8.3 \
       @socket.io/redis-adapter@8.3.0 \
-      ioredis@5.11.1 && \
+      ioredis@5.11.1 \
+      web-push@3.6.7 && \
     cp -r /tmp/gateway-deps/node_modules/. /app/apps/admin/node_modules/ && \
     rm -rf /tmp/gateway-deps && \
     chown -R nextjs:nodejs /app/apps/admin/node_modules
