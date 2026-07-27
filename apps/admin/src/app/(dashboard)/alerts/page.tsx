@@ -294,14 +294,23 @@ function TemplateModal({
 // ---------------------------------------------------------------------------
 // NewKeyModal
 // ---------------------------------------------------------------------------
-function NewKeyModal({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
+function NewKeyModal({
+  onClose,
+  onCreated,
+}: {
+  onClose: () => void;
+  onCreated: (created: { rawKey: string; allowedSiteIds: string[] }) => void;
+}) {
   const [name, setName] = useState('');
   const [expiresAt, setExpiresAt] = useState('');
   const [rawKey, setRawKey] = useState('');
   const [copied, setCopied] = useState(false);
+  const [allowedSiteIds, setAllowedSiteIds] = useState<string[]>([]);
+
+  const groups = trpc.screenGroups.list.useQuery();
 
   const create = trpc.apiKeys.create.useMutation({
-    onSuccess: (data) => { setRawKey(data.rawKey); onCreated(); },
+    onSuccess: (data) => { setRawKey(data.rawKey); onCreated({ rawKey: data.rawKey, allowedSiteIds }); },
   });
 
   async function handleCopy() {
@@ -321,6 +330,11 @@ function NewKeyModal({ onClose, onCreated }: { onClose: () => void; onCreated: (
           <div className="rounded-lg bg-yellow-950/50 border border-yellow-800 px-4 py-3">
             <p className="text-xs text-yellow-400 font-medium">This key will not be shown again. Copy it now.</p>
           </div>
+          {allowedSiteIds.length > 0 && (
+            <p className="text-xs text-gray-500">
+              Restricted to {allowedSiteIds.length} site{allowedSiteIds.length !== 1 ? 's' : ''} — every trigger URL using this key must include a matching <code className="text-gray-400 font-mono">siteId</code>.
+            </p>
+          )}
           <div className="flex items-center gap-2 rounded-lg bg-gray-800 border border-gray-700 px-3 py-2">
             <code className="flex-1 text-xs text-green-400 break-all font-mono">{rawKey}</code>
             <button onClick={handleCopy} className="shrink-0 text-gray-400 hover:text-white">
@@ -351,6 +365,32 @@ function NewKeyModal({ onClose, onCreated }: { onClose: () => void; onCreated: (
           <input type="date" value={expiresAt} onChange={(e) => setExpiresAt(e.target.value)}
             className="w-full rounded-lg bg-gray-800 border border-gray-700 px-3 py-2 text-white text-sm" />
         </div>
+        <div>
+          <label className="text-xs text-gray-400 block mb-2">
+            Restrict to sites (optional) — leave empty for unrestricted, usable with any ?siteId=
+          </label>
+          {(groups.data ?? []).length === 0 ? (
+            <p className="text-xs text-gray-600">No screen groups yet.</p>
+          ) : (
+            <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto rounded-lg border border-gray-700 p-2">
+              {(groups.data ?? []).map((g) => {
+                const on = allowedSiteIds.includes(g.id);
+                return (
+                  <button
+                    key={g.id}
+                    type="button"
+                    onClick={() => setAllowedSiteIds((prev) => on ? prev.filter((x) => x !== g.id) : [...prev, g.id])}
+                    className={`rounded-full px-2.5 py-0.5 text-xs border transition-colors ${
+                      on ? 'border-red-500 bg-red-950/30 text-red-200' : 'border-gray-700 bg-gray-800 text-gray-400 hover:text-gray-200'
+                    }`}
+                  >
+                    {g.name} <span className="opacity-60">({g.type})</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
         {create.error && <p className="text-sm text-red-400">{create.error.message}</p>}
         <div className="flex gap-3">
           <button onClick={onClose}
@@ -358,13 +398,151 @@ function NewKeyModal({ onClose, onCreated }: { onClose: () => void; onCreated: (
             Cancel
           </button>
           <button
-            onClick={() => create.mutate({ name, expiresAt: expiresAt ? new Date(expiresAt).toISOString() : undefined })}
+            onClick={() => create.mutate({ name, expiresAt: expiresAt ? new Date(expiresAt).toISOString() : undefined, allowedSiteIds })}
             disabled={!name || create.isPending}
             className="flex-1 rounded-lg bg-red-600 py-2 text-sm font-medium text-white hover:bg-red-500 disabled:opacity-50 flex items-center justify-center gap-1">
             {create.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             Generate Key
           </button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// ApiUrlBuilder — turns the Axis IO Setup Guide's static example URL into a
+// live one built from real templates/sites/screens/recipient lists.
+// ---------------------------------------------------------------------------
+function ApiUrlBuilder({
+  orgSlug,
+  templates,
+  groups,
+  screens,
+  recipientLists,
+  prefillKey,
+}: {
+  orgSlug: string;
+  templates: { id: string; name: string }[] | undefined;
+  groups: { id: string; name: string; type: string }[] | undefined;
+  screens: { id: string; name: string; group: { id: string } | null }[] | undefined;
+  recipientLists: { id: string; name: string }[] | undefined;
+  prefillKey: { rawKey: string; allowedSiteIds: string[] } | null;
+}) {
+  const [templateId, setTemplateId] = useState('');
+  const [siteId, setSiteId] = useState('');
+  const [screenIds, setScreenIds] = useState<string[]>([]);
+  const [recipientListIds, setRecipientListIds] = useState<string[]>([]);
+  const [apiKey, setApiKey] = useState('');
+  const [copied, setCopied] = useState(false);
+
+  // Auto-fill the real key right after creation (raw values are never
+  // retrievable again afterward, by design) and pre-select its site if it's
+  // locked to exactly one. Tracks which prefillKey was already applied so
+  // this fires exactly once per newly-created key, not on every render.
+  const [lastAppliedKey, setLastAppliedKey] = useState<typeof prefillKey>(null);
+  if (prefillKey && prefillKey !== lastAppliedKey) {
+    setLastAppliedKey(prefillKey);
+    setApiKey(prefillKey.rawKey);
+    if (prefillKey.allowedSiteIds.length === 1) setSiteId(prefillKey.allowedSiteIds[0]);
+  }
+
+  function toggleArr(arr: string[], id: string) {
+    return arr.includes(id) ? arr.filter((x) => x !== id) : [...arr, id];
+  }
+
+  const screensAtSite = (screens ?? []).filter((s) => !siteId || s.group?.id === siteId);
+
+  const params = new URLSearchParams({ orgSlug, templateId: templateId || 'YOUR_TEMPLATE_ID' });
+  if (siteId) params.set('siteId', siteId);
+  if (screenIds.length > 0) params.set('screenIds', screenIds.join(','));
+  if (recipientListIds.length > 0) params.set('recipientListIds', recipientListIds.join(','));
+  params.set('apiKey', apiKey || 'YOUR_KEY');
+  const url = `https://YOUR-DOMAIN/api/v1/alerts/trigger?${params.toString()}`;
+
+  async function handleCopy() {
+    await copyText(url);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  }
+
+  const field = 'w-full rounded-lg bg-gray-800 border border-gray-700 px-3 py-2 text-white text-sm';
+
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <label className="text-xs text-gray-400 block mb-1">Template</label>
+          <select value={templateId} onChange={(e) => setTemplateId(e.target.value)} className={field}>
+            <option value="">— Select —</option>
+            {(templates ?? []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+        </div>
+        <div>
+          <label className="text-xs text-gray-400 block mb-1">Site (optional)</label>
+          <select value={siteId} onChange={(e) => { setSiteId(e.target.value); setScreenIds([]); }} className={field}>
+            <option value="">— Whole org / template default —</option>
+            {(groups ?? []).map((g) => <option key={g.id} value={g.id}>{g.name} ({g.type})</option>)}
+          </select>
+        </div>
+      </div>
+
+      {siteId && (
+        <div>
+          <label className="text-xs text-gray-400 block mb-1">Screens at this site (optional — leave empty for all)</label>
+          {screensAtSite.length === 0 ? (
+            <p className="text-xs text-gray-600">No screens assigned to this site.</p>
+          ) : (
+            <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto rounded-lg border border-gray-700 p-2">
+              {screensAtSite.map((s) => {
+                const on = screenIds.includes(s.id);
+                return (
+                  <button key={s.id} type="button" onClick={() => setScreenIds(toggleArr(screenIds, s.id))}
+                    className={`rounded-full px-2.5 py-0.5 text-xs border transition-colors ${
+                      on ? 'border-red-500 bg-red-950/30 text-red-200' : 'border-gray-700 bg-gray-800 text-gray-400 hover:text-gray-200'
+                    }`}>
+                    {s.name}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      <div>
+        <label className="text-xs text-gray-400 block mb-1">Recipient lists (optional — overrides the template's own)</label>
+        {(recipientLists ?? []).length === 0 ? (
+          <p className="text-xs text-gray-600">No recipient lists — create them in Settings → Recipient Lists.</p>
+        ) : (
+          <div className="flex flex-wrap gap-1.5">
+            {(recipientLists ?? []).map((l) => {
+              const on = recipientListIds.includes(l.id);
+              return (
+                <button key={l.id} type="button" onClick={() => setRecipientListIds(toggleArr(recipientListIds, l.id))}
+                  className={`rounded-full px-2.5 py-0.5 text-xs border transition-colors ${
+                    on ? 'border-red-500 bg-red-950/30 text-red-200' : 'border-gray-700 bg-gray-800 text-gray-400 hover:text-gray-200'
+                  }`}>
+                  {l.name}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      <div>
+        <label className="text-xs text-gray-400 block mb-1">
+          API key {prefillKey ? '(auto-filled from the key you just created)' : '(paste your saved key — raw values can\'t be retrieved again)'}
+        </label>
+        <input value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="sgk_…" className={`${field} font-mono`} />
+      </div>
+
+      <div className="flex items-start gap-2 rounded-lg bg-gray-800 border border-gray-700 px-3 py-2.5">
+        <code className="flex-1 text-xs text-green-400 font-mono break-all">{url}</code>
+        <button onClick={handleCopy} className="shrink-0 text-gray-400 hover:text-white mt-0.5">
+          {copied ? <Check className="h-4 w-4 text-green-400" /> : <Copy className="h-4 w-4" />}
+        </button>
       </div>
     </div>
   );
@@ -395,7 +573,7 @@ export default function AlertsPage() {
   // ---- Tab 3 state
   const [showNewKey, setShowNewKey] = useState(false);
   const [deleteKeyId, setDeleteKeyId] = useState<string | null>(null);
-  const [urlCopied, setUrlCopied] = useState(false);
+  const [justCreatedKey, setJustCreatedKey] = useState<{ rawKey: string; allowedSiteIds: string[] } | null>(null);
 
   // ---- Queries / mutations
   const { data: sounds } = trpc.alertSounds.list.useQuery();
@@ -423,6 +601,9 @@ export default function AlertsPage() {
     onSuccess: () => { refetchKeys(); setDeleteKeyId(null); },
   });
 
+  const { data: groups } = trpc.screenGroups.list.useQuery();
+  const { data: allScreens } = trpc.screens.list.useQuery();
+
   const TABS: { id: Tab; label: string }[] = [
     { id: 'active', label: 'Active Alert' },
     { id: 'templates', label: 'Templates' },
@@ -439,8 +620,6 @@ export default function AlertsPage() {
     if (!d) return '—';
     return new Date(d).toLocaleDateString();
   }
-
-  const exampleUrl = `https://YOUR-DOMAIN/api/v1/alerts/trigger?orgSlug=${orgSlug}&templateId=YOUR_TEMPLATE_ID&apiKey=YOUR_KEY`;
 
   return (
     <div className="space-y-6">
@@ -740,28 +919,30 @@ export default function AlertsPage() {
             )}
           </div>
 
-          {/* Axis IO Setup Guide */}
+          {/* Axis IO Setup Guide / API URL builder */}
           <div className="rounded-xl border border-gray-800 bg-gray-900 p-5 space-y-4">
             <h3 className="font-semibold text-white flex items-center gap-2">
               <Key className="h-4 w-4 text-gray-400" /> Axis IO Setup Guide
             </h3>
             <p className="text-sm text-gray-400">
-              Use the endpoint below to trigger an alert template from an Axis camera or other device:
+              Pick a template, optionally scope it to a site/screens/recipient lists, and paste the
+              generated URL into an Axis camera or other device.
             </p>
-            <div className="flex items-start gap-2 rounded-lg bg-gray-800 border border-gray-700 px-3 py-2.5">
-              <code className="flex-1 text-xs text-green-400 font-mono break-all">{exampleUrl}</code>
-              <button onClick={async () => { await copyText(exampleUrl); setUrlCopied(true); setTimeout(() => setUrlCopied(false), 2000); }}
-                className="shrink-0 text-gray-400 hover:text-white mt-0.5">
-                {urlCopied ? <Check className="h-4 w-4 text-green-400" /> : <Copy className="h-4 w-4" />}
-              </button>
-            </div>
+            <ApiUrlBuilder
+              orgSlug={orgSlug}
+              templates={templates}
+              groups={groups}
+              screens={allScreens}
+              recipientLists={recipientLists}
+              prefillKey={justCreatedKey}
+            />
             <ol className="list-decimal list-inside space-y-1 text-sm text-gray-400">
-              <li>Create an API key above and note its value.</li>
+              <li>Create an API key above (optionally restricted to specific sites).</li>
               <li>Create an Alert Template for the alert you want to trigger.</li>
-              <li>Copy the <code className="text-gray-300 font-mono text-xs">templateId</code> from the template list.</li>
+              <li>Build the URL above — site/screens/recipient lists are optional overrides.</li>
               <li>On your Axis device, go to <strong className="text-gray-300">System &rarr; Events &rarr; Rules</strong>.</li>
               <li>Add a new rule with Action <em className="text-gray-300">Send notification through HTTP</em>.</li>
-              <li>Paste the URL above, replacing <code className="text-gray-300 font-mono text-xs">YOUR-DOMAIN</code>, <code className="text-gray-300 font-mono text-xs">YOUR_TEMPLATE_ID</code>, and <code className="text-gray-300 font-mono text-xs">YOUR_KEY</code>. The <code className="text-gray-300 font-mono text-xs">orgSlug</code> is already filled in.</li>
+              <li>Paste the URL, replacing <code className="text-gray-300 font-mono text-xs">YOUR-DOMAIN</code> with your real domain.</li>
               <li>Set the method to <code className="text-gray-300 font-mono text-xs">POST</code> and save.</li>
             </ol>
           </div>
@@ -804,7 +985,7 @@ export default function AlertsPage() {
       {showNewKey && (
         <NewKeyModal
           onClose={() => setShowNewKey(false)}
-          onCreated={() => refetchKeys()}
+          onCreated={(created) => { refetchKeys(); setJustCreatedKey(created); }}
         />
       )}
 

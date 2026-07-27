@@ -32,6 +32,7 @@ export const apiKeysRouter = router({
         lastUsedAt: true,
         expiresAt: true,
         revokedAt: true,
+        allowedSiteIds: true,
       },
     })
   ),
@@ -40,6 +41,8 @@ export const apiKeysRouter = router({
     .input(z.object({
       name: z.string().min(1).max(256),
       expiresAt: z.string().datetime().optional(),
+      // ScreenGroup ids this key may trigger against via ?siteId=; empty = unrestricted.
+      allowedSiteIds: z.array(z.string()).default([]),
     }))
     .mutation(async ({ ctx, input }) => {
       const rawKey = generateRawKey();
@@ -53,6 +56,7 @@ export const apiKeysRouter = router({
           keyHash,
           createdBy: ctx.session.user.email,
           expiresAt: input.expiresAt ? new Date(input.expiresAt) : undefined,
+          allowedSiteIds: input.allowedSiteIds,
         },
         select: {
           id: true,
