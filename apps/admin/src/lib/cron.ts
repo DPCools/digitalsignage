@@ -3,6 +3,7 @@ import { publicClient, getTenantClient } from '@signflow/db';
 import { emitToOrg, emitToScreen } from '@/server/socket';
 import { resolveListEmails, sendEventEmail, getBaseUrl } from '@/lib/email-templates';
 import { stopAlertAudio } from '@/lib/audio-bridge';
+import { sendPushToOrg } from '@/lib/webpush';
 
 let started = false;
 
@@ -93,11 +94,11 @@ export function startCronJobs() {
               }
               console.log(`[cron] ${slug}: SCREEN_OFFLINE recipientListIds=${JSON.stringify(offlineTpl?.recipientListIds ?? [])} resolved ${recipients.length} recipient(s)`);
 
-              if (recipients.length > 0) {
-                for (const screen of goingOffline) {
-                  const location = screen.group
-                    ? (screen.group.location || screen.group.name)
-                    : '—';
+              for (const screen of goingOffline) {
+                const location = screen.group
+                  ? (screen.group.location || screen.group.name)
+                  : '—';
+                if (recipients.length > 0) {
                   void sendEventEmail(db, 'SCREEN_OFFLINE', {
                     screenName: screen.name,
                     location,
@@ -107,6 +108,13 @@ export function startCronJobs() {
                     dashboardLink: `${getBaseUrl()}/screens/${screen.id}`,
                   }, recipients);
                 }
+                // Push is independent of email recipient lists — it goes to
+                // whichever admins subscribed their browser, not a list.
+                void sendPushToOrg(slug, 'SCREEN_OFFLINE', {
+                  title: 'Screen offline',
+                  body: `${screen.name} (${location}) has stopped sending heartbeats.`,
+                  url: `${getBaseUrl()}/screens/${screen.id}`,
+                });
               }
             }
           } catch (err) {

@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useSession } from 'next-auth/react';
 import { trpc } from '@/lib/trpc-client';
 import {
@@ -604,9 +604,25 @@ export default function AlertsPage() {
   const { data: groups } = trpc.screenGroups.list.useQuery();
   const { data: allScreens } = trpc.screens.list.useQuery();
 
+  // Templates tab stays hidden until Ctrl+Shift+Alt+T is pressed together —
+  // reveals for the rest of the session, same idiom as the Danger Zone
+  // reveal gesture in Settings. If it's somehow the active tab when hidden
+  // (e.g. state left over from a previous reveal), fall back to Active Alert.
+  const [templatesRevealed, setTemplatesRevealed] = useState(false);
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.ctrlKey && e.shiftKey && e.altKey && e.key.toLowerCase() === 't') setTemplatesRevealed(true);
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  useEffect(() => {
+    if (!templatesRevealed && tab === 'templates') setTab('active');
+  }, [templatesRevealed, tab]);
+
   const TABS: { id: Tab; label: string }[] = [
     { id: 'active', label: 'Active Alert' },
-    { id: 'templates', label: 'Templates' },
+    ...(templatesRevealed ? [{ id: 'templates' as const, label: 'Templates' }] : []),
     { id: 'apikeys', label: 'API Keys' },
   ];
 
@@ -626,7 +642,7 @@ export default function AlertsPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold">Emergency Alerts</h1>
-        {tab === 'templates' && (
+        {templatesRevealed && tab === 'templates' && (
           <button onClick={() => setTemplateModal({ open: true, initial: defaultTemplateForm() })}
             className="flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-500">
             <Plus className="h-4 w-4" /> New Template
@@ -783,7 +799,7 @@ export default function AlertsPage() {
       {/* ------------------------------------------------------------------ */}
       {/* Tab 2: Templates                                                     */}
       {/* ------------------------------------------------------------------ */}
-      {tab === 'templates' && (
+      {templatesRevealed && tab === 'templates' && (
         <div className="space-y-3">
           {templates?.map((t) => (
             <div key={t.id} className="rounded-xl border border-gray-800 bg-gray-900 p-4 flex items-center justify-between gap-4">
