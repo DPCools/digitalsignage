@@ -21,6 +21,7 @@ export const screenGroupsRouter = router({
       type: z.enum(GROUP_TYPES).default('OTHER'),
       location: z.string().max(200).optional(),
       description: z.string().max(500).optional(),
+      timezone: z.string().optional(),
       defaultPlaylistId: z.string().optional(),
     }))
     .mutation(({ ctx, input }) => ctx.db.screenGroup.create({ data: input })),
@@ -32,6 +33,7 @@ export const screenGroupsRouter = router({
       type: z.enum(GROUP_TYPES).optional(),
       location: z.string().max(200).nullable().optional(),
       description: z.string().max(500).nullable().optional(),
+      timezone: z.string().nullable().optional(),
       defaultPlaylistId: z.string().nullable().optional(),
     }))
     .mutation(async ({ ctx, input }) => {

@@ -15,11 +15,13 @@ interface Props {
   weatherApiKey?: string;
   weatherLocation?: string;
   streamToken?: string;
+  timezone?: string;
+  locale?: string;
   onVideoEnd?: () => void;
 }
 
-export function ZoneRenderer({ zone, state, screenId, orgSlug, weatherApiKey, weatherLocation, streamToken, onVideoEnd }: Props) {
-  if (zone === 'clock') return <ClockWidget />;
+export function ZoneRenderer({ zone, state, screenId, orgSlug, weatherApiKey, weatherLocation, streamToken, timezone, locale, onVideoEnd }: Props) {
+  if (zone === 'clock') return <ClockWidget timezone={timezone} locale={locale} />;
 
   if (zone === 'weather') {
     return <WeatherWidget apiKey={weatherApiKey} location={weatherLocation} />;

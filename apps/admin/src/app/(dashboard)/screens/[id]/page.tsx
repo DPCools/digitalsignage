@@ -43,20 +43,26 @@ export default async function ScreenDetailPage({
 
   const db = getTenantClient(session.user.orgSlug);
 
-  const screen = await db.screen.findUnique({
-    where: { id },
-    include: {
-      group:           { select: { id: true, name: true } },
-      currentPlaylist: { select: { id: true, name: true } },
-      heartbeats: {
-        take: 20,
-        orderBy: { timestamp: 'desc' },
-        select: { id: true, timestamp: true, playlistId: true, contentId: true },
+  const [screen, orgTzRow] = await Promise.all([
+    db.screen.findUnique({
+      where: { id },
+      include: {
+        group:           { select: { id: true, name: true, timezone: true } },
+        currentPlaylist: { select: { id: true, name: true } },
+        heartbeats: {
+          take: 20,
+          orderBy: { timestamp: 'desc' },
+          select: { id: true, timestamp: true, playlistId: true, contentId: true },
+        },
       },
-    },
-  });
+    }),
+    db.orgSetting.findUnique({ where: { key: 'default_timezone' } }),
+  ]);
 
   if (!screen) notFound();
+
+  const effectiveTimezone = screen.group?.timezone ?? orgTzRow?.value ?? 'UTC';
+  const timezoneSource = screen.group?.timezone ? `via group` : orgTzRow?.value ? `org default` : `fallback`;
 
   const online = isOnline(screen.lastHeartbeat);
   const snapshotV = screen.lastSnapshot?.match(/[?&]v=(\d+)/)?.[1] ?? null;
@@ -116,6 +122,12 @@ export default async function ScreenDetailPage({
           <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-3">Details</h2>
           <InfoRow label="Last seen"    value={timeAgo(screen.lastHeartbeat)} />
           <InfoRow label="Group"        value={screen.group?.name ?? <span className="text-gray-600 italic">None</span>} />
+          <InfoRow label="Timezone"     value={
+            <span className="flex items-center gap-1.5">
+              <span>{effectiveTimezone}</span>
+              <span className="text-xs text-gray-500">({timezoneSource})</span>
+            </span>
+          } />
           <InfoRow label="Playlist"     value={screen.currentPlaylist?.name ?? <span className="text-gray-600 italic">None</span>} />
           <InfoRow label="Orientation"  value={screen.orientation.charAt(0) + screen.orientation.slice(1).toLowerCase()} />
           <InfoRow label="Resolution"   value={screen.resolution ?? <span className="text-gray-600 italic">Unknown</span>} />

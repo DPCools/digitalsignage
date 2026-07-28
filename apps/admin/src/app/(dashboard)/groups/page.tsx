@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { trpc } from '@/lib/trpc-client';
 import { Layers, Plus, Trash2, Pencil, Monitor, ListVideo } from 'lucide-react';
+import { TIMEZONES } from '@/lib/timezones';
 
 type GroupType = 'SITE' | 'LOCATION' | 'DEPARTMENT' | 'OTHER';
 
@@ -19,7 +20,7 @@ const TYPE_COLORS: Record<GroupType, string> = {
   OTHER: 'bg-gray-800 text-gray-400',
 };
 
-const EMPTY_FORM = { name: '', type: 'OTHER' as GroupType, location: '', description: '', defaultPlaylistId: '' };
+const EMPTY_FORM = { name: '', type: 'OTHER' as GroupType, location: '', description: '', timezone: '', defaultPlaylistId: '' };
 
 export default function GroupsPage() {
   const { data: groups, refetch } = trpc.screenGroups.list.useQuery();
@@ -37,9 +38,9 @@ export default function GroupsPage() {
   const [managingGroup, setManagingGroup] = useState<{ id: string; name: string } | null>(null);
   const [selectedScreenIds, setSelectedScreenIds] = useState<Set<string>>(new Set());
 
-  function startEdit(g: { id: string; name: string; type: string; location: string | null; description: string | null; defaultPlaylistId: string | null }) {
+  function startEdit(g: { id: string; name: string; type: string; location: string | null; description: string | null; timezone: string | null; defaultPlaylistId: string | null }) {
     setEditing(g.id);
-    setEditForm({ name: g.name, type: g.type as GroupType, location: g.location ?? '', description: g.description ?? '', defaultPlaylistId: g.defaultPlaylistId ?? '' });
+    setEditForm({ name: g.name, type: g.type as GroupType, location: g.location ?? '', description: g.description ?? '', timezone: g.timezone ?? '', defaultPlaylistId: g.defaultPlaylistId ?? '' });
   }
 
   function openManage(g: { id: string; name: string }) {
@@ -118,6 +119,19 @@ export default function GroupsPage() {
                       onChange={(e) => setEditForm((f) => ({ ...f, description: e.target.value }))}
                     />
                     <div>
+                      <label className="text-xs text-gray-400 mb-1 block">Timezone</label>
+                      <select
+                        className="w-full rounded-lg bg-gray-800 border border-gray-700 px-3 py-2 text-sm text-white"
+                        value={editForm.timezone}
+                        onChange={(e) => setEditForm((f) => ({ ...f, timezone: e.target.value }))}
+                      >
+                        <option value="">Inherit org default</option>
+                        {TIMEZONES.map((tz) => (
+                          <option key={tz.value} value={tz.value}>{tz.label}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
                       <label className="text-xs text-gray-400 mb-1 block">Default Playlist</label>
                       <select
                         className="w-full rounded-lg bg-gray-800 border border-gray-700 px-3 py-2 text-sm text-white"
@@ -132,7 +146,7 @@ export default function GroupsPage() {
                       <button onClick={() => setEditing(null)} className="text-sm text-gray-400 hover:text-white px-3 py-1">Cancel</button>
                       <button
                         disabled={!editForm.name || update.isPending}
-                        onClick={() => update.mutate({ id: g.id, ...editForm, location: editForm.location || null, description: editForm.description || null, defaultPlaylistId: editForm.defaultPlaylistId || null })}
+                        onClick={() => update.mutate({ id: g.id, ...editForm, location: editForm.location || null, description: editForm.description || null, timezone: editForm.timezone || null, defaultPlaylistId: editForm.defaultPlaylistId || null })}
                         className="rounded-lg bg-blue-600 px-4 py-1 text-sm text-white hover:bg-blue-500 disabled:opacity-50"
                       >
                         Save
@@ -152,6 +166,7 @@ export default function GroupsPage() {
                         </div>
                         <p className="text-xs text-gray-500 mt-0.5 flex items-center gap-1 flex-wrap">
                           {g.location && <span>{g.location} ·</span>}
+                          {g.timezone && <span className="text-gray-400">{g.timezone} ·</span>}
                           <Monitor className="h-3 w-3 inline-block" />
                           <span>{g._count.screens} screen{g._count.screens !== 1 ? 's' : ''}</span>
                           {g.defaultPlaylist ? (
@@ -225,6 +240,19 @@ export default function GroupsPage() {
                 onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
               />
               <div>
+                <label className="text-xs text-gray-400 mb-1 block">Timezone (optional)</label>
+                <select
+                  className="w-full rounded-lg bg-gray-800 border border-gray-700 px-3 py-2 text-sm text-white"
+                  value={form.timezone}
+                  onChange={(e) => setForm((f) => ({ ...f, timezone: e.target.value }))}
+                >
+                  <option value="">Inherit org default</option>
+                  {TIMEZONES.map((tz) => (
+                    <option key={tz.value} value={tz.value}>{tz.label}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
                 <label className="text-xs text-gray-400 mb-1 block">Default Playlist (optional)</label>
                 <select
                   className="w-full rounded-lg bg-gray-800 border border-gray-700 px-3 py-2 text-sm text-white"
@@ -243,7 +271,7 @@ export default function GroupsPage() {
               </button>
               <button
                 disabled={!form.name || create.isPending}
-                onClick={() => create.mutate({ ...form, location: form.location || undefined, description: form.description || undefined, defaultPlaylistId: form.defaultPlaylistId || undefined })}
+                onClick={() => create.mutate({ ...form, location: form.location || undefined, description: form.description || undefined, timezone: form.timezone || undefined, defaultPlaylistId: form.defaultPlaylistId || undefined })}
                 className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-500 disabled:opacity-50"
               >
                 {create.isPending ? 'Creating…' : 'Create'}

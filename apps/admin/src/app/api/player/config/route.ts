@@ -28,10 +28,10 @@ export async function GET(req: NextRequest) {
 
   const db = getTenantClient(orgSlug);
 
-  const [screen, playlists, schedules, activeAlert] = await Promise.all([
+  const [screen, playlists, schedules, activeAlert, orgSettings] = await Promise.all([
     db.screen.findUnique({
       where: { id: screenId },
-      include: { group: { select: { id: true, defaultPlaylistId: true } } },
+      include: { group: { select: { id: true, defaultPlaylistId: true, timezone: true } } },
     }),
     db.playlist.findMany({
       include: {
@@ -43,7 +43,16 @@ export async function GET(req: NextRequest) {
       where: { isActive: true },
       orderBy: { createdAt: 'desc' },
     }),
+    db.orgSetting.findMany({
+      where: { key: { in: ['default_timezone', 'default_locale'] } },
+    }),
   ]);
+
+  const orgSettingMap = Object.fromEntries(orgSettings.map((s) => [s.key, s.value]));
+  const orgTimezone = orgSettingMap['default_timezone'] ?? 'UTC';
+  const orgLocale   = orgSettingMap['default_locale']   ?? 'en';
+  const timezone    = screen?.group?.timezone ?? orgTimezone;
+  const locale      = orgLocale;
 
   const config: PlayerConfig = {
     screenId,
@@ -95,8 +104,8 @@ export async function GET(req: NextRequest) {
           soundUrl: activeAlert.soundUrl ?? undefined,
         }
       : null,
-    timezone: 'UTC',
-    locale: 'en',
+    timezone,
+    locale,
     playerStreamToken: generateStreamToken(screenId, orgSlug),
   };
 

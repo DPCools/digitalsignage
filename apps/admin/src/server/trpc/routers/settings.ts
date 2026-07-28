@@ -22,6 +22,8 @@ const SOUNDS_KEY = 'alert_sounds';
 export const SETTING_DEFAULTS: Record<string, string> = {
   rtsp_fps:            '8',
   rtsp_max_transcodes: '4',
+  default_timezone:    'UTC',
+  default_locale:      'en',
 };
 
 export const settingsRouter = router({
@@ -36,12 +38,16 @@ export const settingsRouter = router({
     .input(z.object({
       rtsp_fps: z.number().int().min(1).max(30),
       rtsp_max_transcodes: z.number().int().min(1).max(RTSP_HARD_CAP),
+      default_timezone: z.string().optional(),
+      default_locale: z.string().optional(),
     }))
     .mutation(async ({ ctx, input }) => {
-      const pairs = [
+      const pairs: { key: string; value: string }[] = [
         { key: 'rtsp_fps',            value: String(input.rtsp_fps) },
         { key: 'rtsp_max_transcodes', value: String(input.rtsp_max_transcodes) },
       ];
+      if (input.default_timezone) pairs.push({ key: 'default_timezone', value: input.default_timezone });
+      if (input.default_locale)   pairs.push({ key: 'default_locale',   value: input.default_locale });
       await Promise.all(
         pairs.map((p) =>
           ctx.db.orgSetting.upsert({

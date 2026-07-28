@@ -13,10 +13,12 @@ interface Props {
   weatherApiKey?: string;
   weatherLocation?: string;
   streamToken?: string;
+  timezone?: string;
+  locale?: string;
   onVideoEnd: (zone: Zone) => void;
 }
 
-export function ScreenLayout({ zones, screenId, orgSlug, weatherApiKey, weatherLocation, streamToken, onVideoEnd }: Props) {
+export function ScreenLayout({ zones, screenId, orgSlug, weatherApiKey, weatherLocation, streamToken, timezone, locale, onVideoEnd }: Props) {
   const hasWeather = zones.weather.items.length > 0 || !!weatherApiKey;
   const hasTicker = zones.ticker.items.length > 0;
 
@@ -56,7 +58,7 @@ export function ScreenLayout({ zones, screenId, orgSlug, weatherApiKey, weatherL
       {/* Clock — top-left overlay */}
       <div className="absolute top-4 left-4 z-10">
         <ZoneErrorBoundary zone="clock" screenId={screenId} orgSlug={orgSlug}>
-          <ZoneRenderer zone="clock" state={zones.clock} />
+          <ZoneRenderer zone="clock" state={zones.clock} timezone={timezone} locale={locale} />
         </ZoneErrorBoundary>
       </div>
 

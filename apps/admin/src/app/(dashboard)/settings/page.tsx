@@ -2,7 +2,8 @@
 import { useState, useEffect, useRef } from 'react';
 import { trpc } from '@/lib/trpc-client';
 import { RTSP_HARD_CAP } from '@/lib/rtsp-semaphore';
-import { Save, Cpu, Film, Music, Upload, Play, Square, Trash2, Loader2, X } from 'lucide-react';
+import { Save, Cpu, Film, Music, Upload, Play, Square, Trash2, Loader2, X, Globe } from 'lucide-react';
+import { TIMEZONES, LOCALES } from '@/lib/timezones';
 
 // ---------------------------------------------------------------------------
 // Alert Sounds Section
@@ -191,16 +192,20 @@ export default function SettingsPage() {
 
   const [fps, setFps]           = useState(8);
   const [maxTx, setMaxTx]       = useState(4);
+  const [timezone, setTimezone] = useState('UTC');
+  const [locale, setLocale]     = useState('en');
   const [saved, setSaved]       = useState(false);
 
   useEffect(() => {
     if (!data) return;
     setFps(parseInt(data.rtsp_fps ?? '8', 10));
     setMaxTx(parseInt(data.rtsp_max_transcodes ?? '4', 10));
+    setTimezone(data.default_timezone ?? 'UTC');
+    setLocale(data.default_locale ?? 'en');
   }, [data]);
 
   async function handleSave() {
-    await save.mutateAsync({ rtsp_fps: fps, rtsp_max_transcodes: maxTx });
+    await save.mutateAsync({ rtsp_fps: fps, rtsp_max_transcodes: maxTx, default_timezone: timezone, default_locale: locale });
     setSaved(true);
     setTimeout(() => setSaved(false), 2500);
   }
@@ -290,6 +295,60 @@ export default function SettingsPage() {
                 <Save className="w-3.5 h-3.5" />
                 {save.isPending ? 'Saving…' : 'Save settings'}
               </button>
+            </div>
+          </>
+        )}
+      </section>
+
+      {/* Locale & Time */}
+      <section className="rounded-xl border border-gray-800 bg-gray-900 divide-y divide-gray-800">
+        <div className="px-6 py-4 flex items-center gap-2">
+          <Globe className="w-4 h-4 text-gray-400" />
+          <h2 className="text-sm font-semibold text-gray-300 uppercase tracking-wider">Locale &amp; Time</h2>
+        </div>
+
+        {isLoading ? (
+          <div className="px-6 py-8 text-sm text-gray-500">Loading…</div>
+        ) : (
+          <>
+            <div className="px-6 py-5 flex items-start justify-between gap-8">
+              <div className="flex-1">
+                <label className="text-sm font-medium text-white block mb-1">Default timezone</label>
+                <p className="text-xs text-gray-500">
+                  Org-wide fallback for screens not assigned to a group with a timezone. Groups can override this per location.
+                </p>
+              </div>
+              <div className="shrink-0">
+                <select
+                  value={timezone}
+                  onChange={(e) => setTimezone(e.target.value)}
+                  className="rounded-lg border border-gray-700 bg-gray-800 px-3 py-2 text-sm text-white focus:border-blue-500 focus:outline-none"
+                >
+                  {TIMEZONES.map((tz) => (
+                    <option key={tz.value} value={tz.value}>{tz.label}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="px-6 py-5 flex items-start justify-between gap-8">
+              <div className="flex-1">
+                <label className="text-sm font-medium text-white block mb-1">Default locale</label>
+                <p className="text-xs text-gray-500">
+                  Controls clock and date formatting on all player screens (e.g. 12h vs 24h clock, decimal separators).
+                </p>
+              </div>
+              <div className="shrink-0">
+                <select
+                  value={locale}
+                  onChange={(e) => setLocale(e.target.value)}
+                  className="rounded-lg border border-gray-700 bg-gray-800 px-3 py-2 text-sm text-white focus:border-blue-500 focus:outline-none"
+                >
+                  {LOCALES.map((l) => (
+                    <option key={l.value} value={l.value}>{l.label}</option>
+                  ))}
+                </select>
+              </div>
             </div>
           </>
         )}

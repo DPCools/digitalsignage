@@ -25,6 +25,8 @@ export function PlayerRoot({ screenId }: { screenId: string }) {
   const [weatherApiKey, setWeatherApiKey] = useState<string | undefined>(undefined);
   const [weatherLocation, setWeatherLocation] = useState<string | undefined>(undefined);
   const [streamToken, setStreamToken] = useState<string | undefined>(undefined);
+  const [timezone, setTimezone] = useState('UTC');
+  const [locale, setLocale] = useState('en');
 
   const loadConfig = useCallback(async (config: PlayerConfig | null) => {
     if (!config) return;
@@ -32,6 +34,8 @@ export function PlayerRoot({ screenId }: { screenId: string }) {
     if (config.weatherApiKey) setWeatherApiKey(config.weatherApiKey);
     if (config.weatherLocation) setWeatherLocation(config.weatherLocation);
     if (config.playerStreamToken) setStreamToken(config.playerStreamToken);
+    if (config.timezone) setTimezone(config.timezone);
+    if (config.locale) setLocale(config.locale);
     if (!engineRef.current) return;
     engineRef.current.load(config);
     if (config.activeAlert?.isActive) setAlert(config.activeAlert);
@@ -65,6 +69,8 @@ export function PlayerRoot({ screenId }: { screenId: string }) {
         if (cached.weatherApiKey) setWeatherApiKey(cached.weatherApiKey);
         if (cached.weatherLocation) setWeatherLocation(cached.weatherLocation);
         if (cached.playerStreamToken) setStreamToken(cached.playerStreamToken);
+        if (cached.timezone) setTimezone(cached.timezone);
+        if (cached.locale) setLocale(cached.locale);
       }
 
       // Fetch fresh config
@@ -171,6 +177,8 @@ export function PlayerRoot({ screenId }: { screenId: string }) {
         weatherApiKey={weatherApiKey}
         weatherLocation={weatherLocation}
         streamToken={streamToken}
+        timezone={timezone}
+        locale={locale}
         onVideoEnd={(zone) => engineRef.current?.tick(zone)}
       />
       <DebugOverlay state={engineState} screenId={screenId} orgSlug={orgSlug} visible={debug} />
