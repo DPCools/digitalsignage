@@ -3,7 +3,7 @@ import { useState, useEffect } from 'react';
 import { useSession } from 'next-auth/react';
 import { trpc } from '@/lib/trpc-client';
 import {
-  AlertTriangle, X, Key, Zap, Trash2, Edit2, Copy, Check, Loader2, Plus, Volume2, VolumeX, Mail,
+  AlertTriangle, X, Key, Zap, Trash2, Edit2, Copy, Check, Loader2, Plus, Volume2, Mail,
 } from 'lucide-react';
 
 // ---------------------------------------------------------------------------

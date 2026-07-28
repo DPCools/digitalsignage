@@ -1,8 +1,11 @@
 'use client';
 import { useRef, useState } from 'react';
+import Link from 'next/link';
+import { useSession } from 'next-auth/react';
 import { trpc } from '@/lib/trpc-client';
-import { Upload, Loader2, Trash2, Globe, Camera, X, Plus, Eye } from 'lucide-react';
+import { Upload, Loader2, Trash2, Globe, Camera, X, Plus, Eye, FileCode, Check, Ban } from 'lucide-react';
 import { ContentPreviewModal } from '@/components/content/ContentPreviewModal';
+import { StatusBadge } from '@/components/content/StatusBadge';
 
 type DeleteTarget = { ids: string[]; label: string };
 
@@ -250,10 +253,15 @@ function CctvGridModal({ onClose, onSaved }: { onClose: () => void; onSaved: () 
   );
 }
 
+type StatusFilter = 'APPROVED' | 'PENDING' | 'REJECTED';
+
 // ---------------------------------------------------------------------------
 // ContentPage
 // ---------------------------------------------------------------------------
 export default function ContentPage() {
+  const { data: session } = useSession();
+  const isAdmin = ['ADMIN', 'SUPER_ADMIN'].includes(session?.user?.role ?? '');
+
   const fileRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState('');
@@ -263,16 +271,30 @@ export default function ContentPage() {
   const [showWebPageModal, setShowWebPageModal] = useState(false);
   const [showCctvModal, setShowCctvModal] = useState(false);
   const [previewItem, setPreviewItem] = useState<ContentItemRow | null>(null);
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('APPROVED');
 
-  const { data, refetch } = trpc.content.list.useQuery({}, {
-    refetchInterval: (query: { state: { data?: { items: Array<{ type: string; url: string }> } } }) =>
-      query.state.data?.items.some((i) => i.type === 'VIDEO' && !i.url.includes('-tc.mp4'))
-        ? 3000
-        : false,
-  });
+  const utils = trpc.useUtils();
+  const { data: pendingData } = trpc.content.pendingCount.useQuery(undefined, { enabled: isAdmin });
+  const pendingCount = pendingData?.count ?? 0;
+
+  const { data, refetch } = trpc.content.list.useQuery(
+    { status: isAdmin ? statusFilter : 'APPROVED' },
+    {
+      refetchInterval: (query: { state: { data?: { items: Array<{ type: string; url: string }> } } }) =>
+        query.state.data?.items.some((i) => i.type === 'VIDEO' && !i.url.includes('-tc.mp4'))
+          ? 3000
+          : false,
+    }
+  );
   const getUploadUrl = trpc.content.getUploadUrl.useMutation();
   const confirmUpload = trpc.content.confirmUpload.useMutation({ onSuccess: () => refetch() });
   const deleteItem = trpc.content.delete.useMutation();
+  const approveItem = trpc.content.approve.useMutation({
+    onSuccess: () => { utils.content.pendingCount.invalidate(); refetch(); },
+  });
+  const rejectItem = trpc.content.reject.useMutation({
+    onSuccess: () => { utils.content.pendingCount.invalidate(); refetch(); },
+  });
 
   // Some browsers (especially on Windows) report video files as application/octet-stream.
   // Infer from the extension client-side so the server allowlist isn't bypassed.
@@ -350,6 +372,13 @@ export default function ContentPage() {
               Delete {selected.size} selected
             </button>
           )}
+          <Link
+            href="/content/templates"
+            className="flex items-center gap-2 rounded-lg bg-gray-700 hover:bg-gray-600 px-4 py-2 text-sm font-medium text-white transition-colors"
+          >
+            <FileCode className="h-4 w-4" />
+            Templates
+          </Link>
           <button
             onClick={() => setShowWebPageModal(true)}
             className="flex items-center gap-2 rounded-lg bg-gray-700 hover:bg-gray-600 px-4 py-2 text-sm font-medium text-white transition-colors"
@@ -379,6 +408,30 @@ export default function ContentPage() {
       </div>
 
       {uploadError && <p className="text-sm text-red-400">{uploadError}</p>}
+
+      {/* Status filter tabs — admin only */}
+      {isAdmin && (
+        <div className="flex items-center gap-1 border-b border-gray-800 pb-0">
+          {(['APPROVED', 'PENDING', 'REJECTED'] as StatusFilter[]).map((s) => (
+            <button
+              key={s}
+              onClick={() => { setStatusFilter(s); setSelected(new Set()); }}
+              className={`flex items-center gap-1.5 px-4 py-2 text-sm font-medium border-b-2 transition-colors -mb-px ${
+                statusFilter === s
+                  ? 'border-blue-500 text-white'
+                  : 'border-transparent text-gray-400 hover:text-gray-200'
+              }`}
+            >
+              {s === 'PENDING' ? 'Pending' : s === 'REJECTED' ? 'Rejected' : 'Approved'}
+              {s === 'PENDING' && pendingCount > 0 && (
+                <span className="ml-0.5 rounded-full bg-yellow-500/20 text-yellow-400 text-[10px] font-bold px-1.5 py-0.5 leading-none">
+                  {pendingCount}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Grid */}
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
@@ -426,6 +479,13 @@ export default function ContentPage() {
                   </div>
                 )}
 
+                {/* Status badge — shown on Pending/Rejected tabs */}
+                {isAdmin && statusFilter !== 'APPROVED' && (
+                  <div className="absolute top-1.5 left-1.5 pointer-events-none">
+                    <StatusBadge status={item.status} />
+                  </div>
+                )}
+
                 {/* Selection checkbox */}
                 <div className={`absolute top-1.5 right-1.5 h-5 w-5 rounded border-2 flex items-center justify-center transition-opacity pointer-events-none ${
                   isSelected
@@ -456,6 +516,29 @@ export default function ContentPage() {
                   )}
                 </div>
                 <div className="flex items-center gap-0.5 shrink-0">
+                  {/* Approve/Reject quick-action buttons on Pending/Rejected tabs */}
+                  {isAdmin && statusFilter !== 'APPROVED' && (
+                    <>
+                      <button
+                        onClick={(e) => { e.stopPropagation(); approveItem.mutate({ id: item.id }); }}
+                        disabled={approveItem.isPending || rejectItem.isPending}
+                        title="Approve"
+                        className="rounded p-1 text-gray-600 hover:text-green-400 hover:bg-gray-800 transition-colors disabled:opacity-40"
+                      >
+                        <Check className="h-3.5 w-3.5" />
+                      </button>
+                      {statusFilter === 'PENDING' && (
+                        <button
+                          onClick={(e) => { e.stopPropagation(); rejectItem.mutate({ id: item.id }); }}
+                          disabled={approveItem.isPending || rejectItem.isPending}
+                          title="Reject"
+                          className="rounded p-1 text-gray-600 hover:text-red-400 hover:bg-gray-800 transition-colors disabled:opacity-40"
+                        >
+                          <Ban className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </>
+                  )}
                   <button
                     onClick={(e) => { e.stopPropagation(); setPreviewItem(item); }}
                     title="Preview"
@@ -481,7 +564,11 @@ export default function ContentPage() {
 
         {items.length === 0 && (
           <p className="col-span-full text-center text-gray-500 py-12">
-            No content yet. Upload some files to get started.
+            {statusFilter === 'PENDING'
+              ? 'No content awaiting approval.'
+              : statusFilter === 'REJECTED'
+              ? 'No rejected content.'
+              : 'No content yet. Upload some files to get started.'}
           </p>
         )}
       </div>

@@ -43,6 +43,7 @@ model ScreenGroup {
   type              GroupType @default(OTHER)
   location          String?
   description       String?
+  timezone          String?
   defaultPlaylistId String?
   defaultPlaylist   Playlist? @relation("GroupDefaultPlaylist", fields: [defaultPlaylistId], references: [id])
   screens           Screen[]

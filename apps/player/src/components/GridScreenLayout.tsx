@@ -10,7 +10,7 @@ interface Props extends ScreenLayoutProps {
 
 // Data-driven CSS grid renderer for arbitrary layout presets — same
 // grid-template-areas technique already used by CctvGrid in ContentPlayer.tsx.
-export function GridScreenLayout({ preset, zones, screenId, orgSlug, weatherApiKey, weatherLocation, streamToken, onVideoEnd }: Props) {
+export function GridScreenLayout({ preset, zones, screenId, orgSlug, weatherApiKey, weatherLocation, streamToken, timezone, locale, onVideoEnd }: Props) {
   return (
     <div
       className="relative w-screen h-screen overflow-hidden bg-black grid"
@@ -31,6 +31,8 @@ export function GridScreenLayout({ preset, zones, screenId, orgSlug, weatherApiK
               weatherApiKey={weatherApiKey}
               weatherLocation={weatherLocation}
               streamToken={streamToken}
+              timezone={timezone}
+              locale={locale}
               onVideoEnd={() => onVideoEnd(cell.id)}
             />
           </ZoneErrorBoundary>

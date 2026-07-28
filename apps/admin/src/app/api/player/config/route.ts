@@ -29,10 +29,10 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const [screen, playlists, schedules, activeAlert] = await Promise.all([
+  const [screen, playlists, schedules, activeAlert, orgSettings] = await Promise.all([
     db.screen.findUnique({
       where: { id: screenId },
-      include: { group: { select: { id: true, defaultPlaylistId: true } } },
+      include: { group: { select: { id: true, defaultPlaylistId: true, timezone: true } } },
     }),
     db.playlist.findMany({
       include: {
@@ -44,7 +44,16 @@ export async function GET(req: NextRequest) {
       where: { isActive: true },
       orderBy: { createdAt: 'desc' },
     }),
+    db.orgSetting.findMany({
+      where: { key: { in: ['default_timezone', 'default_locale'] } },
+    }),
   ]);
+
+  const orgSettingMap = Object.fromEntries(orgSettings.map((s) => [s.key, s.value]));
+  const orgTimezone = orgSettingMap['default_timezone'] ?? 'UTC';
+  const orgLocale   = orgSettingMap['default_locale']   ?? 'en';
+  const timezone    = screen?.group?.timezone ?? orgTimezone;
+  const locale      = orgLocale;
 
   const config: PlayerConfig = {
     screenId,
@@ -58,7 +67,7 @@ export async function GET(req: NextRequest) {
       layoutPreset: p.layoutPreset,
       cellModes: parseCellConfig(p.cellConfig),
       items: p.items
-        .filter((item) => !item.contentItem.expiresAt || item.contentItem.expiresAt > new Date())
+        .filter((item) => item.contentItem.status === 'APPROVED' && (!item.contentItem.expiresAt || item.contentItem.expiresAt > new Date()))
         .map((item) => ({
         id: item.id,
         contentItemId: item.contentItemId,
@@ -99,8 +108,8 @@ export async function GET(req: NextRequest) {
           soundRepeat: activeAlert.soundRepeat,
         }
       : null,
-    timezone: 'UTC',
-    locale: 'en',
+    timezone,
+    locale,
     playerStreamToken: generateStreamToken(screenId, orgSlug),
   };
 

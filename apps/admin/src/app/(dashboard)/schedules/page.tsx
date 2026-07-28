@@ -1,172 +1,725 @@
 'use client';
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { trpc } from '@/lib/trpc-client';
-import { Calendar, Plus, Trash2 } from 'lucide-react';
+import { Calendar, List, Plus, Trash2, ChevronLeft, ChevronRight, X, Monitor, Layers } from 'lucide-react';
+import { useSession } from 'next-auth/react';
 import { ConfirmButton } from '@/components/ui/ConfirmButton';
 
-const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+// ─── constants ────────────────────────────────────────────────────────────────
 
-export default function SchedulesPage() {
-  const [showForm, setShowForm] = useState(false);
-  const { data: schedules, refetch } = trpc.schedules.list.useQuery();
-  const { data: playlists } = trpc.playlists.list.useQuery();
-  const remove = trpc.schedules.delete.useMutation({ onSuccess: () => refetch() });
+const DAYS_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const DOW_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899'];
 
-  const [form, setForm] = useState({
-    playlistId: '',
-    name: '',
-    startDate: '',
-    endDate: '',
-    startTime: '',
-    endTime: '',
-    recurrence: 'ONCE' as 'ONCE' | 'DAILY' | 'WEEKLY' | 'MONTHLY',
-    daysOfWeek: [] as number[],
-    priority: 0,
-  });
+function hashColor(id: string): string {
+  const h = id.split('').reduce((acc, c) => (acc * 31 + c.charCodeAt(0)) | 0, 0);
+  return COLORS[Math.abs(h) % COLORS.length];
+}
 
-  const create = trpc.schedules.create.useMutation({
-    onSuccess: () => { refetch(); setShowForm(false); setForm({ playlistId: '', name: '', startDate: '', endDate: '', startTime: '', endTime: '', recurrence: 'ONCE' as 'ONCE' | 'DAILY' | 'WEEKLY' | 'MONTHLY', daysOfWeek: [], priority: 0 }); },
-  });
+// Monday-based ISO week start
+function isoWeekStart(d: Date): Date {
+  const day = new Date(d);
+  day.setHours(0, 0, 0, 0);
+  const dow = (day.getDay() + 6) % 7; // 0=Mon
+  day.setDate(day.getDate() - dow);
+  return day;
+}
 
-  function toggleDay(d: number) {
-    setForm((f) => ({ ...f, daysOfWeek: f.daysOfWeek.includes(d) ? f.daysOfWeek.filter((x) => x !== d) : [...f.daysOfWeek, d] }));
+function addDays(d: Date, n: number): Date {
+  const r = new Date(d);
+  r.setDate(r.getDate() + n);
+  return r;
+}
+
+function sameDay(a: Date, b: Date): boolean {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+}
+
+function toDateOnly(d: Date | string): Date {
+  const r = new Date(d);
+  r.setHours(0, 0, 0, 0);
+  return r;
+}
+
+function fmtRange(start: Date, end: Date): string {
+  const opts: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' };
+  const startStr = start.toLocaleDateString(undefined, opts);
+  const endStr   = end.toLocaleDateString(undefined, opts);
+  if (start.getFullYear() !== end.getFullYear()) {
+    return `${start.toLocaleDateString(undefined, { ...opts, year: 'numeric' })} – ${end.toLocaleDateString(undefined, { ...opts, year: 'numeric' })}`;
   }
+  return `${startStr} – ${endStr}`;
+}
+
+// ─── schedule visibility logic ────────────────────────────────────────────────
+
+type Schedule = {
+  id: string;
+  name: string | null;
+  playlistId: string;
+  playlist: { id: string; name: string };
+  startDate: Date | string;
+  endDate: Date | string | null;
+  startTime: string | null;
+  endTime: string | null;
+  recurrence: string;
+  daysOfWeek: number[];
+  screenIds: string[];
+  groupIds: string[];
+  priority: number;
+  isActive: boolean;
+};
+
+function scheduleOnDay(s: Schedule, day: Date): boolean {
+  const d    = toDateOnly(day);
+  const start = toDateOnly(s.startDate);
+  const end   = s.endDate ? toDateOnly(s.endDate) : null;
+
+  if (d < start) return false;
+  if (end && d > end) return false;
+
+  switch (s.recurrence) {
+    case 'ONCE':    return sameDay(d, start);
+    case 'DAILY':   return true;
+    case 'WEEKLY':  return s.daysOfWeek.includes(d.getDay());
+    case 'MONTHLY': return d.getDate() === start.getDate();
+    default:        return false;
+  }
+}
+
+// ─── stat helpers ─────────────────────────────────────────────────────────────
+
+type ScreenRow = { id: string; name: string; group: { id: string; name: string } | null };
+type GroupRow  = { id: string; name: string };
+
+// ─── schedule block ───────────────────────────────────────────────────────────
+
+function ScheduleBlock({
+  schedule,
+  onClick,
+}: {
+  schedule: Schedule;
+  onClick: (s: Schedule) => void;
+}) {
+  const color = hashColor(schedule.playlist.id);
+  const label = schedule.name || schedule.playlist.name;
+  const time  = schedule.startTime
+    ? `${schedule.startTime}${schedule.endTime ? `–${schedule.endTime}` : ''}`
+    : 'All day';
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">Schedules</h1>
-        <button
-          onClick={() => setShowForm(true)}
-          className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-500 transition-colors"
-        >
-          <Plus className="h-4 w-4" />
-          New Schedule
+    <button
+      onClick={() => onClick(schedule)}
+      style={{ borderLeftColor: color, opacity: schedule.isActive ? 1 : 0.4 }}
+      className="w-full text-left rounded-md bg-gray-800 border border-gray-700 border-l-4 px-2 py-1.5 mb-1 hover:bg-gray-700 transition-colors"
+    >
+      <p className={`text-xs font-medium text-white leading-tight truncate ${!schedule.isActive ? 'line-through' : ''}`}>
+        {label}
+      </p>
+      <p className="text-[10px] text-gray-400 mt-0.5">{time}</p>
+    </button>
+  );
+}
+
+// ─── detail popover ───────────────────────────────────────────────────────────
+
+function DetailPanel({
+  schedule,
+  screens,
+  groups,
+  isAdmin,
+  onDelete,
+  deletePending,
+  deleteError,
+  onClose,
+}: {
+  schedule: Schedule;
+  screens: ScreenRow[];
+  groups: GroupRow[];
+  isAdmin: boolean;
+  onDelete: (id: string) => void;
+  deletePending: boolean;
+  deleteError?: string | null;
+  onClose: () => void;
+}) {
+  const screenMap = Object.fromEntries(screens.map((s) => [s.id, s.name]));
+  const groupMap  = Object.fromEntries(groups.map((g) => [g.id, g.name]));
+  const color     = hashColor(schedule.playlist.id);
+  const label     = schedule.name || schedule.playlist.name;
+
+  return (
+    <div className="rounded-xl border border-gray-700 bg-gray-900 shadow-2xl p-5 space-y-4 w-80">
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: color }} />
+          <p className="text-sm font-semibold text-white truncate">{label}</p>
+        </div>
+        <button onClick={onClose} className="text-gray-500 hover:text-white shrink-0">
+          <X className="w-4 h-4" />
         </button>
       </div>
 
-      <div className="space-y-3">
-        {schedules?.map((s) => (
+      <div className="space-y-1.5 text-xs">
+        <Row label="Playlist"    value={schedule.playlist.name} />
+        <Row label="Recurrence"  value={schedule.recurrence.charAt(0) + schedule.recurrence.slice(1).toLowerCase()} />
+        {schedule.recurrence === 'WEEKLY' && schedule.daysOfWeek.length > 0 && (
+          <Row label="Days" value={schedule.daysOfWeek.map((d) => DOW_LABELS[d]).join(', ')} />
+        )}
+        <Row label="Start"  value={toDateOnly(schedule.startDate).toLocaleDateString()} />
+        {schedule.endDate && <Row label="End" value={toDateOnly(schedule.endDate).toLocaleDateString()} />}
+        {schedule.startTime && (
+          <Row label="Time" value={`${schedule.startTime}${schedule.endTime ? ` – ${schedule.endTime}` : ''}`} />
+        )}
+        <Row label="Priority" value={String(schedule.priority)} />
+        <Row label="Status" value={schedule.isActive ? 'Active' : 'Inactive'} />
+        {schedule.screenIds.length > 0 && (
+          <div>
+            <span className="text-gray-500 block mb-0.5">Screens</span>
+            {schedule.screenIds.map((id) => (
+              <span key={id} className="inline-flex items-center gap-1 bg-gray-800 rounded px-1.5 py-0.5 text-gray-300 mr-1 mb-1">
+                <Monitor className="w-2.5 h-2.5" />{screenMap[id] ?? id}
+              </span>
+            ))}
+          </div>
+        )}
+        {schedule.groupIds.length > 0 && (
+          <div>
+            <span className="text-gray-500 block mb-0.5">Groups</span>
+            {schedule.groupIds.map((id) => (
+              <span key={id} className="inline-flex items-center gap-1 bg-gray-800 rounded px-1.5 py-0.5 text-gray-300 mr-1 mb-1">
+                <Layers className="w-2.5 h-2.5" />{groupMap[id] ?? id}
+              </span>
+            ))}
+          </div>
+        )}
+        {schedule.screenIds.length === 0 && schedule.groupIds.length === 0 && (
+          <Row label="Target" value="All screens" />
+        )}
+      </div>
+
+      {isAdmin && (
+        <ConfirmButton
+          onConfirm={() => onDelete(schedule.id)}
+          pending={deletePending}
+          error={deleteError}
+          title="Delete schedule?"
+          message={<>Permanently delete <span className="font-medium text-white">{label}</span>? This can&rsquo;t be undone.</>}
+          triggerClassName="flex items-center gap-1.5 text-xs text-red-400 hover:text-red-300 transition-colors"
+        >
+          <Trash2 className="w-3.5 h-3.5" />
+          Delete schedule
+        </ConfirmButton>
+      )}
+    </div>
+  );
+}
+
+function Row({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-baseline gap-2">
+      <span className="text-gray-500 w-20 shrink-0">{label}</span>
+      <span className="text-gray-300">{value}</span>
+    </div>
+  );
+}
+
+// ─── calendar view ────────────────────────────────────────────────────────────
+
+function CalendarView({
+  schedules,
+  screens,
+  groups,
+  isAdmin,
+  onDelete,
+  deletePending,
+  deleteError,
+}: {
+  schedules: Schedule[];
+  screens: ScreenRow[];
+  groups: GroupRow[];
+  isAdmin: boolean;
+  onDelete: (id: string) => void;
+  deletePending: boolean;
+  deleteError?: string | null;
+}) {
+  const [weekOffset, setWeekOffset] = useState(0);
+  const [selected, setSelected] = useState<Schedule | null>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  const today     = new Date();
+  const weekStart = addDays(isoWeekStart(today), weekOffset * 7);
+  const weekDays  = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
+  const weekEnd   = weekDays[6];
+
+  useEffect(() => {
+    function handleClick(e: MouseEvent) {
+      if (panelRef.current && !panelRef.current.contains(e.target as Node)) {
+        setSelected(null);
+      }
+    }
+    if (selected) document.addEventListener('mousedown', handleClick);
+    return () => document.removeEventListener('mousedown', handleClick);
+  }, [selected]);
+
+  return (
+    <div className="space-y-3">
+      {/* week navigation */}
+      <div className="flex items-center gap-3">
+        <button
+          onClick={() => setWeekOffset((n) => n - 1)}
+          className="rounded-lg border border-gray-700 p-1.5 text-gray-400 hover:text-white hover:border-gray-600 transition-colors"
+        >
+          <ChevronLeft className="w-4 h-4" />
+        </button>
+        <span className="text-sm text-gray-300 min-w-[180px] text-center">
+          {weekOffset === 0 ? 'This week · ' : ''}{fmtRange(weekStart, weekEnd)}
+        </span>
+        <button
+          onClick={() => setWeekOffset((n) => n + 1)}
+          className="rounded-lg border border-gray-700 p-1.5 text-gray-400 hover:text-white hover:border-gray-600 transition-colors"
+        >
+          <ChevronRight className="w-4 h-4" />
+        </button>
+        {weekOffset !== 0 && (
+          <button
+            onClick={() => setWeekOffset(0)}
+            className="text-xs text-blue-400 hover:text-blue-300 transition-colors"
+          >
+            Today
+          </button>
+        )}
+      </div>
+
+      {/* grid */}
+      <div className="grid grid-cols-7 gap-1.5 relative">
+        {/* column headers */}
+        {weekDays.map((day, i) => {
+          const isToday = sameDay(day, today);
+          return (
+            <div key={i} className="text-center pb-1">
+              <p className={`text-xs font-medium ${isToday ? 'text-blue-400' : 'text-gray-500'}`}>
+                {DAYS_SHORT[i]}
+              </p>
+              <p className={`text-lg font-bold mt-0.5 leading-none ${isToday ? 'text-blue-400' : 'text-gray-300'}`}>
+                {day.getDate()}
+              </p>
+            </div>
+          );
+        })}
+
+        {/* day columns */}
+        {weekDays.map((day, i) => {
+          const daySchedules = schedules.filter((s) => scheduleOnDay(s, day));
+          const isToday = sameDay(day, today);
+          return (
+            <div
+              key={i}
+              className={`min-h-[120px] rounded-lg p-1.5 ${isToday ? 'bg-blue-950/30 border border-blue-900/40' : 'bg-gray-900/60 border border-gray-800'}`}
+            >
+              {daySchedules.length === 0 && (
+                <p className="text-[10px] text-gray-700 text-center mt-4">—</p>
+              )}
+              {daySchedules.map((s) => (
+                <ScheduleBlock
+                  key={s.id}
+                  schedule={s}
+                  onClick={(sch) => setSelected(selected?.id === sch.id ? null : sch)}
+                />
+              ))}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* detail panel */}
+      {selected && (
+        <div ref={panelRef} className="mt-2">
+          <DetailPanel
+            schedule={selected}
+            screens={screens}
+            groups={groups}
+            isAdmin={isAdmin}
+            onDelete={(id) => { onDelete(id); setSelected(null); }}
+            deletePending={deletePending}
+            deleteError={deleteError}
+            onClose={() => setSelected(null)}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── list view ────────────────────────────────────────────────────────────────
+
+function ListView({
+  schedules,
+  isAdmin,
+  onDelete,
+  deletePending,
+  deleteError,
+}: {
+  schedules: Schedule[];
+  isAdmin: boolean;
+  onDelete: (id: string) => void;
+  deletePending: boolean;
+  deleteError?: string | null;
+}) {
+  if (schedules.length === 0) {
+    return <p className="text-center text-gray-500 py-12">No schedules yet.</p>;
+  }
+  return (
+    <div className="space-y-2">
+      {schedules.map((s) => {
+        const color = hashColor(s.playlist.id);
+        const label = s.name || s.playlist.name;
+        return (
           <div key={s.id} className="flex items-center justify-between rounded-xl border border-gray-800 bg-gray-900 p-4">
-            <div className="flex items-center gap-3">
-              <Calendar className="h-4 w-4 text-gray-400 shrink-0" />
-              <div>
-                <p className="font-medium text-white text-sm">{s.name || s.playlist.name}</p>
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: color }} />
+              <div className="min-w-0">
+                <p className="font-medium text-white text-sm">{label}</p>
                 <p className="text-xs text-gray-400 mt-0.5">
-                  {s.playlist.name} · {new Date(s.startDate).toLocaleDateString()}
-                  {s.endDate ? ` – ${new Date(s.endDate).toLocaleDateString()}` : ''}
+                  {s.playlist.name} · {toDateOnly(s.startDate).toLocaleDateString()}
+                  {s.endDate ? ` – ${toDateOnly(s.endDate).toLocaleDateString()}` : ''}
                   {s.startTime ? ` · ${s.startTime}${s.endTime ? `–${s.endTime}` : ''}` : ''}
-                  {' · '}{s.recurrence}
+                  {' · '}{s.recurrence.charAt(0) + s.recurrence.slice(1).toLowerCase()}
+                  {s.recurrence === 'WEEKLY' && s.daysOfWeek.length > 0
+                    ? ` (${s.daysOfWeek.map((d) => DOW_LABELS[d]).join(', ')})`
+                    : ''}
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3 shrink-0 ml-3">
               <span className={`text-xs rounded-full px-2 py-0.5 ${s.isActive ? 'bg-green-900 text-green-300' : 'bg-gray-800 text-gray-400'}`}>
                 {s.isActive ? 'Active' : 'Inactive'}
               </span>
-              <ConfirmButton
-                onConfirm={() => remove.mutate({ id: s.id })}
-                pending={remove.isPending}
-                error={remove.error?.message}
-                title="Delete schedule?"
-                message={<>Permanently delete <span className="font-medium text-white">{s.name || s.playlist.name}</span>? This can&rsquo;t be undone.</>}
-                triggerAriaLabel="Delete schedule"
-                triggerClassName="text-gray-600 hover:text-red-400 transition-colors"
-              >
-                <Trash2 className="h-4 w-4" />
-              </ConfirmButton>
-            </div>
-          </div>
-        ))}
-        {schedules?.length === 0 && <p className="text-center text-gray-500 py-12">No schedules yet.</p>}
-      </div>
-
-      {showForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div className="w-full max-w-lg rounded-xl border border-gray-800 bg-gray-900 p-6 space-y-4 overflow-y-auto max-h-[90vh]">
-            <h2 className="font-semibold text-white">New Schedule</h2>
-
-            <div className="space-y-3">
-              <select
-                className="w-full rounded-lg bg-gray-800 border border-gray-700 px-3 py-2 text-sm text-white"
-                value={form.playlistId}
-                onChange={(e) => setForm((f) => ({ ...f, playlistId: e.target.value }))}
-              >
-                <option value="">Select playlist…</option>
-                {playlists?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </select>
-
-              <input
-                className="w-full rounded-lg bg-gray-800 border border-gray-700 px-3 py-2 text-sm text-white placeholder-gray-500"
-                placeholder="Schedule name (optional)"
-                value={form.name}
-                onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-              />
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs text-gray-400 mb-1 block">Start date</label>
-                  <input type="date" className="w-full rounded-lg bg-gray-800 border border-gray-700 px-3 py-2 text-sm text-white"
-                    value={form.startDate} onChange={(e) => setForm((f) => ({ ...f, startDate: e.target.value }))} />
-                </div>
-                <div>
-                  <label className="text-xs text-gray-400 mb-1 block">End date (optional)</label>
-                  <input type="date" className="w-full rounded-lg bg-gray-800 border border-gray-700 px-3 py-2 text-sm text-white"
-                    value={form.endDate} onChange={(e) => setForm((f) => ({ ...f, endDate: e.target.value }))} />
-                </div>
-                <div>
-                  <label className="text-xs text-gray-400 mb-1 block">Start time (optional)</label>
-                  <input type="time" className="w-full rounded-lg bg-gray-800 border border-gray-700 px-3 py-2 text-sm text-white"
-                    value={form.startTime} onChange={(e) => setForm((f) => ({ ...f, startTime: e.target.value }))} />
-                </div>
-                <div>
-                  <label className="text-xs text-gray-400 mb-1 block">End time (optional)</label>
-                  <input type="time" className="w-full rounded-lg bg-gray-800 border border-gray-700 px-3 py-2 text-sm text-white"
-                    value={form.endTime} onChange={(e) => setForm((f) => ({ ...f, endTime: e.target.value }))} />
-                </div>
-              </div>
-
-              <div>
-                <label className="text-xs text-gray-400 mb-1 block">Recurrence</label>
-                <select className="w-full rounded-lg bg-gray-800 border border-gray-700 px-3 py-2 text-sm text-white"
-                  value={form.recurrence} onChange={(e) => setForm((f) => ({ ...f, recurrence: e.target.value as typeof form.recurrence }))}>
-                  <option value="ONCE">Once</option>
-                  <option value="DAILY">Daily</option>
-                  <option value="WEEKLY">Weekly</option>
-                  <option value="MONTHLY">Monthly</option>
-                </select>
-              </div>
-
-              {form.recurrence === 'WEEKLY' && (
-                <div>
-                  <label className="text-xs text-gray-400 mb-2 block">Days of week</label>
-                  <div className="flex gap-2 flex-wrap">
-                    {DAYS.map((d, i) => (
-                      <button key={d} type="button" onClick={() => toggleDay(i)}
-                        className={`rounded-lg px-3 py-1 text-sm transition-colors ${form.daysOfWeek.includes(i) ? 'bg-blue-600 text-white' : 'bg-gray-800 text-gray-400 hover:text-white'}`}>
-                        {d}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+              {isAdmin && (
+                <ConfirmButton
+                  onConfirm={() => onDelete(s.id)}
+                  pending={deletePending}
+                  error={deleteError}
+                  title="Delete schedule?"
+                  message={<>Permanently delete <span className="font-medium text-white">{label}</span>? This can&rsquo;t be undone.</>}
+                  triggerAriaLabel="Delete schedule"
+                  triggerClassName="text-gray-600 hover:text-red-400 transition-colors"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </ConfirmButton>
               )}
             </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 
-            {create.error && <p className="text-sm text-red-400">{create.error.message}</p>}
-            <div className="flex justify-end gap-2 pt-2">
-              <button onClick={() => setShowForm(false)} className="rounded-lg px-4 py-2 text-sm text-gray-400 hover:text-white transition-colors">
-                Cancel
-              </button>
-              <button
-                disabled={!form.playlistId || !form.startDate || create.isPending}
-                onClick={() => create.mutate({ ...form, startDate: new Date(form.startDate).toISOString(), endDate: form.endDate ? new Date(form.endDate).toISOString() : undefined, screenIds: [], groupIds: [] })}
-                className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-500 disabled:opacity-50 transition-colors"
-              >
-                {create.isPending ? 'Creating…' : 'Create'}
-              </button>
+// ─── create form ──────────────────────────────────────────────────────────────
+
+const EMPTY_FORM = {
+  playlistId:  '',
+  name:        '',
+  startDate:   '',
+  endDate:     '',
+  startTime:   '',
+  endTime:     '',
+  recurrence:  'ONCE' as 'ONCE' | 'DAILY' | 'WEEKLY' | 'MONTHLY',
+  daysOfWeek:  [] as number[],
+  priority:    0,
+  screenIds:   [] as string[],
+  groupIds:    [] as string[],
+};
+
+function CreateModal({
+  playlists,
+  screens,
+  groups,
+  onClose,
+  onCreated,
+}: {
+  playlists: { id: string; name: string }[];
+  screens: ScreenRow[];
+  groups: GroupRow[];
+  onClose: () => void;
+  onCreated: () => void;
+}) {
+  const [form, setForm] = useState(EMPTY_FORM);
+  const create = trpc.schedules.create.useMutation({
+    onSuccess: () => { onCreated(); onClose(); },
+  });
+
+  function toggleDay(d: number) {
+    setForm((f) => ({
+      ...f,
+      daysOfWeek: f.daysOfWeek.includes(d) ? f.daysOfWeek.filter((x) => x !== d) : [...f.daysOfWeek, d],
+    }));
+  }
+
+  function toggleScreen(id: string) {
+    setForm((f) => ({
+      ...f,
+      screenIds: f.screenIds.includes(id) ? f.screenIds.filter((x) => x !== id) : [...f.screenIds, id],
+    }));
+  }
+
+  function toggleGroup(id: string) {
+    setForm((f) => ({
+      ...f,
+      groupIds: f.groupIds.includes(id) ? f.groupIds.filter((x) => x !== id) : [...f.groupIds, id],
+    }));
+  }
+
+  // Group screens by group name for display
+  const noGroup   = screens.filter((s) => !s.group);
+  const byGroup   = groups.map((g) => ({ group: g, screens: screens.filter((s) => s.group?.id === g.id) })).filter((g) => g.screens.length > 0);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+      <div className="w-full max-w-xl rounded-xl border border-gray-800 bg-gray-900 p-6 space-y-4 overflow-y-auto max-h-[90vh]">
+        <div className="flex items-center justify-between">
+          <h2 className="font-semibold text-white">New Schedule</h2>
+          <button onClick={onClose} className="text-gray-500 hover:text-white"><X className="w-4 h-4" /></button>
+        </div>
+
+        <div className="space-y-3">
+          {/* playlist */}
+          <select
+            className="w-full rounded-lg bg-gray-800 border border-gray-700 px-3 py-2 text-sm text-white"
+            value={form.playlistId}
+            onChange={(e) => setForm((f) => ({ ...f, playlistId: e.target.value }))}
+          >
+            <option value="">Select playlist…</option>
+            {playlists.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+
+          {/* name */}
+          <input
+            className="w-full rounded-lg bg-gray-800 border border-gray-700 px-3 py-2 text-sm text-white placeholder-gray-500"
+            placeholder="Schedule name (optional)"
+            value={form.name}
+            onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+          />
+
+          {/* dates */}
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs text-gray-400 mb-1 block">Start date</label>
+              <input type="date" className="w-full rounded-lg bg-gray-800 border border-gray-700 px-3 py-2 text-sm text-white"
+                value={form.startDate} onChange={(e) => setForm((f) => ({ ...f, startDate: e.target.value }))} />
+            </div>
+            <div>
+              <label className="text-xs text-gray-400 mb-1 block">End date (optional)</label>
+              <input type="date" className="w-full rounded-lg bg-gray-800 border border-gray-700 px-3 py-2 text-sm text-white"
+                value={form.endDate} onChange={(e) => setForm((f) => ({ ...f, endDate: e.target.value }))} />
+            </div>
+            <div>
+              <label className="text-xs text-gray-400 mb-1 block">Start time (optional)</label>
+              <input type="time" className="w-full rounded-lg bg-gray-800 border border-gray-700 px-3 py-2 text-sm text-white"
+                value={form.startTime} onChange={(e) => setForm((f) => ({ ...f, startTime: e.target.value }))} />
+            </div>
+            <div>
+              <label className="text-xs text-gray-400 mb-1 block">End time (optional)</label>
+              <input type="time" className="w-full rounded-lg bg-gray-800 border border-gray-700 px-3 py-2 text-sm text-white"
+                value={form.endTime} onChange={(e) => setForm((f) => ({ ...f, endTime: e.target.value }))} />
             </div>
           </div>
+
+          {/* recurrence */}
+          <div>
+            <label className="text-xs text-gray-400 mb-1 block">Recurrence</label>
+            <select className="w-full rounded-lg bg-gray-800 border border-gray-700 px-3 py-2 text-sm text-white"
+              value={form.recurrence}
+              onChange={(e) => setForm((f) => ({ ...f, recurrence: e.target.value as typeof form.recurrence }))}>
+              <option value="ONCE">Once</option>
+              <option value="DAILY">Daily</option>
+              <option value="WEEKLY">Weekly</option>
+              <option value="MONTHLY">Monthly</option>
+            </select>
+          </div>
+
+          {/* days of week */}
+          {form.recurrence === 'WEEKLY' && (
+            <div>
+              <label className="text-xs text-gray-400 mb-2 block">Days of week</label>
+              <div className="flex gap-1.5 flex-wrap">
+                {DOW_LABELS.map((d, i) => (
+                  <button key={d} type="button" onClick={() => toggleDay(i)}
+                    className={`rounded-lg px-3 py-1 text-sm transition-colors ${form.daysOfWeek.includes(i) ? 'bg-blue-600 text-white' : 'bg-gray-800 text-gray-400 hover:text-white'}`}>
+                    {d}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* priority */}
+          <div>
+            <label className="text-xs text-gray-400 mb-1 block">Priority (higher = takes precedence)</label>
+            <input type="number" min={0} max={100}
+              className="w-full rounded-lg bg-gray-800 border border-gray-700 px-3 py-2 text-sm text-white"
+              value={form.priority}
+              onChange={(e) => setForm((f) => ({ ...f, priority: parseInt(e.target.value) || 0 }))} />
+          </div>
+
+          {/* target groups */}
+          {groups.length > 0 && (
+            <div>
+              <label className="text-xs text-gray-400 mb-2 block flex items-center gap-1">
+                <Layers className="w-3 h-3" /> Target groups (leave empty for all screens)
+              </label>
+              <div className="rounded-lg border border-gray-700 bg-gray-800 p-2 max-h-28 overflow-y-auto space-y-1">
+                {groups.map((g) => (
+                  <label key={g.id} className="flex items-center gap-2 cursor-pointer hover:bg-gray-700 rounded px-2 py-1">
+                    <input type="checkbox" checked={form.groupIds.includes(g.id)} onChange={() => toggleGroup(g.id)}
+                      className="accent-blue-500" />
+                    <span className="text-sm text-gray-300">{g.name}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* target screens */}
+          {screens.length > 0 && (
+            <div>
+              <label className="text-xs text-gray-400 mb-2 block flex items-center gap-1">
+                <Monitor className="w-3 h-3" /> Target screens (leave empty for all screens)
+              </label>
+              <div className="rounded-lg border border-gray-700 bg-gray-800 p-2 max-h-36 overflow-y-auto space-y-1">
+                {byGroup.map(({ group, screens: gs }) => (
+                  <div key={group.id}>
+                    <p className="text-[10px] text-gray-500 uppercase tracking-wider px-2 pt-1">{group.name}</p>
+                    {gs.map((s) => (
+                      <label key={s.id} className="flex items-center gap-2 cursor-pointer hover:bg-gray-700 rounded px-2 py-1">
+                        <input type="checkbox" checked={form.screenIds.includes(s.id)} onChange={() => toggleScreen(s.id)}
+                          className="accent-blue-500" />
+                        <span className="text-sm text-gray-300">{s.name}</span>
+                      </label>
+                    ))}
+                  </div>
+                ))}
+                {noGroup.map((s) => (
+                  <label key={s.id} className="flex items-center gap-2 cursor-pointer hover:bg-gray-700 rounded px-2 py-1">
+                    <input type="checkbox" checked={form.screenIds.includes(s.id)} onChange={() => toggleScreen(s.id)}
+                      className="accent-blue-500" />
+                    <span className="text-sm text-gray-300">{s.name}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
+
+        {create.error && <p className="text-sm text-red-400">{create.error.message}</p>}
+
+        <div className="flex justify-end gap-2 pt-2">
+          <button onClick={onClose} className="rounded-lg px-4 py-2 text-sm text-gray-400 hover:text-white transition-colors">
+            Cancel
+          </button>
+          <button
+            disabled={!form.playlistId || !form.startDate || create.isPending}
+            onClick={() => create.mutate({
+              ...form,
+              startDate: new Date(form.startDate).toISOString(),
+              endDate:   form.endDate ? new Date(form.endDate).toISOString() : undefined,
+              startTime: form.startTime || undefined,
+              endTime:   form.endTime   || undefined,
+              name:      form.name      || undefined,
+            })}
+            className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-500 disabled:opacity-50 transition-colors"
+          >
+            {create.isPending ? 'Creating…' : 'Create'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── page ─────────────────────────────────────────────────────────────────────
+
+export default function SchedulesPage() {
+  const { data: session } = useSession();
+  const isAdmin = ['ADMIN', 'SUPER_ADMIN'].includes(session?.user?.role ?? '');
+
+  const [view, setView]         = useState<'calendar' | 'list'>('calendar');
+  const [showForm, setShowForm] = useState(false);
+
+  const { data: schedules, refetch } = trpc.schedules.list.useQuery();
+  const { data: playlists }          = trpc.playlists.list.useQuery();
+  const { data: screens = [] }       = trpc.screens.list.useQuery();
+  const { data: groups = [] }        = trpc.screenGroups.list.useQuery();
+
+  const remove = trpc.schedules.delete.useMutation({ onSuccess: () => refetch() });
+
+  const typedSchedules = (schedules ?? []) as Schedule[];
+
+  return (
+    <div className="space-y-6 max-w-6xl">
+      {/* header */}
+      <div className="flex items-center justify-between gap-4 flex-wrap">
+        <h1 className="text-2xl font-bold text-white">Schedules</h1>
+
+        <div className="flex items-center gap-2">
+          {/* view toggle */}
+          <div className="flex rounded-lg border border-gray-700 overflow-hidden text-sm">
+            <button
+              onClick={() => setView('calendar')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 transition-colors ${view === 'calendar' ? 'bg-gray-700 text-white' : 'text-gray-400 hover:text-white hover:bg-gray-800'}`}
+            >
+              <Calendar className="w-3.5 h-3.5" />
+              Calendar
+            </button>
+            <button
+              onClick={() => setView('list')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 transition-colors ${view === 'list' ? 'bg-gray-700 text-white' : 'text-gray-400 hover:text-white hover:bg-gray-800'}`}
+            >
+              <List className="w-3.5 h-3.5" />
+              List
+            </button>
+          </div>
+
+          <button
+            onClick={() => setShowForm(true)}
+            className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-500 transition-colors"
+          >
+            <Plus className="h-4 w-4" />
+            New Schedule
+          </button>
+        </div>
+      </div>
+
+      {/* views */}
+      {view === 'calendar' ? (
+        <CalendarView
+          schedules={typedSchedules}
+          screens={screens as ScreenRow[]}
+          groups={groups as GroupRow[]}
+          isAdmin={isAdmin}
+          onDelete={(id) => remove.mutate({ id })}
+          deletePending={remove.isPending}
+          deleteError={remove.error?.message}
+        />
+      ) : (
+        <ListView
+          schedules={typedSchedules}
+          isAdmin={isAdmin}
+          onDelete={(id) => remove.mutate({ id })}
+          deletePending={remove.isPending}
+          deleteError={remove.error?.message}
+        />
+      )}
+
+      {/* create modal */}
+      {showForm && (
+        <CreateModal
+          playlists={playlists ?? []}
+          screens={screens as ScreenRow[]}
+          groups={groups as GroupRow[]}
+          onClose={() => setShowForm(false)}
+          onCreated={() => refetch()}
+        />
       )}
     </div>
   );

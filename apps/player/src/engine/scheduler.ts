@@ -1,6 +1,29 @@
 import type { PlayerConfig, PlaylistConfig, ScheduleConfig } from '@signflow/types';
 
-function isScheduleActive(schedule: ScheduleConfig, now: Date): boolean {
+function localTimeParts(now: Date, tz: string): { day: number; minutes: number } {
+  try {
+    const fmt = new Intl.DateTimeFormat('en', {
+      timeZone: tz,
+      weekday: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    });
+    const parts = Object.fromEntries(fmt.formatToParts(now).map((p) => [p.type, p.value]));
+    const day = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(parts.weekday);
+    const hours = parseInt(parts.hour === '24' ? '0' : parts.hour, 10);
+    const minutes = hours * 60 + parseInt(parts.minute, 10);
+    return { day, minutes };
+  } catch {
+    // Unknown timezone — fall back to UTC
+    return {
+      day: now.getUTCDay(),
+      minutes: now.getUTCHours() * 60 + now.getUTCMinutes(),
+    };
+  }
+}
+
+function isScheduleActive(schedule: ScheduleConfig, now: Date, timezone: string): boolean {
   if (!schedule.isActive) return false;
 
   const startDate = new Date(schedule.startDate);
@@ -11,19 +34,20 @@ function isScheduleActive(schedule: ScheduleConfig, now: Date): boolean {
     if (now > endDate) return false;
   }
 
-  if (schedule.daysOfWeek.length > 0 && !schedule.daysOfWeek.includes(now.getUTCDay())) {
+  const { day, minutes } = localTimeParts(now, timezone);
+
+  if (schedule.daysOfWeek.length > 0 && !schedule.daysOfWeek.includes(day)) {
     return false;
   }
 
   if (schedule.startTime || schedule.endTime) {
-    const currentMinutes = now.getUTCHours() * 60 + now.getUTCMinutes();
     if (schedule.startTime) {
       const [sh, sm] = schedule.startTime.split(':').map(Number);
-      if (currentMinutes < sh * 60 + sm) return false;
+      if (minutes < sh * 60 + sm) return false;
     }
     if (schedule.endTime) {
       const [eh, em] = schedule.endTime.split(':').map(Number);
-      if (currentMinutes >= eh * 60 + em) return false;
+      if (minutes >= eh * 60 + em) return false;
     }
   }
 
@@ -42,11 +66,12 @@ export function resolveActivePlaylist(
   config: PlayerConfig,
   now: Date
 ): PlaylistConfig | null {
+  const timezone = config.timezone ?? 'UTC';
   const playlistMap = new Map(config.playlists.map((p) => [p.id, p]));
 
   // Find active schedules targeting this screen/group, sorted by priority descending
   const activeSchedules = config.schedules
-    .filter((s) => isScheduleActive(s, now) && scheduleTargetsScreen(s, config.screenId, config.groupId))
+    .filter((s) => isScheduleActive(s, now, timezone) && scheduleTargetsScreen(s, config.screenId, config.groupId))
     .sort((a, b) => b.priority - a.priority);
 
   for (const schedule of activeSchedules) {

@@ -11,12 +11,14 @@ export interface ScreenLayoutProps {
   weatherApiKey?: string;
   weatherLocation?: string;
   streamToken?: string;
+  timezone?: string;
+  locale?: string;
   onVideoEnd: (zone: Zone) => void;
 }
 
 // Today's fixed 4-zone layout (main fullscreen + ticker/clock/weather overlays).
 // Kept verbatim as the fallback for playlists with no grid layoutPreset set.
-export function LegacyScreenLayout({ zones, screenId, orgSlug, weatherApiKey, weatherLocation, streamToken, onVideoEnd }: ScreenLayoutProps) {
+export function LegacyScreenLayout({ zones, screenId, orgSlug, weatherApiKey, weatherLocation, streamToken, timezone, locale, onVideoEnd }: ScreenLayoutProps) {
   const hasWeather = zones.weather.items.length > 0 || !!weatherApiKey;
   const hasTicker = zones.ticker.items.length > 0;
 
@@ -56,7 +58,7 @@ export function LegacyScreenLayout({ zones, screenId, orgSlug, weatherApiKey, we
       {/* Clock — top-left overlay */}
       <div className="absolute top-4 left-4 z-10">
         <ZoneErrorBoundary zone="clock" screenId={screenId} orgSlug={orgSlug}>
-          <ZoneRenderer zone="clock" state={zones.clock} />
+          <ZoneRenderer zone="clock" state={zones.clock} timezone={timezone} locale={locale} />
         </ZoneErrorBoundary>
       </div>
 
