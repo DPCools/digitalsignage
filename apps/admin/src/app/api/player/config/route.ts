@@ -64,7 +64,7 @@ export async function GET(req: NextRequest) {
       name: p.name,
       isDefault: p.isDefault,
       items: p.items
-        .filter((item) => !item.contentItem.expiresAt || item.contentItem.expiresAt > new Date())
+        .filter((item) => item.contentItem.status === 'APPROVED' && (!item.contentItem.expiresAt || item.contentItem.expiresAt > new Date()))
         .map((item) => ({
         id: item.id,
         contentItemId: item.contentItemId,

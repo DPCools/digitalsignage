@@ -5,6 +5,7 @@ import {
   ALLOWED_MIMES, MIME_TO_CONTENT_TYPE, getMaxSize, getPresignedUploadUrl, getPublicUrl, getMinio
 } from '@/lib/minio';
 import { transcodeVideo } from '@/lib/transcode';
+import { writeAuditLog } from '@/lib/audit';
 
 function extractMinioKey(url: string): string | null {
   const base = `${process.env.MINIO_PUBLIC_URL}/${process.env.MINIO_BUCKET}/`;
@@ -101,23 +102,47 @@ export const contentRouter = router({
       return item;
     }),
 
+  pendingCount: adminProcedure
+    .query(async ({ ctx }) => {
+      const count = await ctx.db.contentItem.count({ where: { status: 'PENDING' } });
+      return { count };
+    }),
+
   approve: adminProcedure
     .input(z.object({ id: z.string() }))
-    .mutation(({ ctx, input }) =>
-      ctx.db.contentItem.update({
+    .mutation(async ({ ctx, input }) => {
+      const item = await ctx.db.contentItem.findUnique({ where: { id: input.id }, select: { name: true } });
+      const updated = await ctx.db.contentItem.update({
         where: { id: input.id },
         data: { status: 'APPROVED', approvedBy: ctx.session.user.id },
-      })
-    ),
+      });
+      await writeAuditLog(ctx.db, {
+        action: 'content.approved',
+        actorId: ctx.session.user.id,
+        actorName: ctx.session.user.name ?? ctx.session.user.email,
+        targetId: input.id,
+        targetName: item?.name,
+      });
+      return updated;
+    }),
 
   reject: adminProcedure
     .input(z.object({ id: z.string() }))
-    .mutation(({ ctx, input }) =>
-      ctx.db.contentItem.update({
+    .mutation(async ({ ctx, input }) => {
+      const item = await ctx.db.contentItem.findUnique({ where: { id: input.id }, select: { name: true } });
+      const updated = await ctx.db.contentItem.update({
         where: { id: input.id },
         data: { status: 'REJECTED', approvedBy: ctx.session.user.id },
-      })
-    ),
+      });
+      await writeAuditLog(ctx.db, {
+        action: 'content.rejected',
+        actorId: ctx.session.user.id,
+        actorName: ctx.session.user.name ?? ctx.session.user.email,
+        targetId: input.id,
+        targetName: item?.name,
+      });
+      return updated;
+    }),
 
   setExpiry: adminProcedure
     .input(z.object({

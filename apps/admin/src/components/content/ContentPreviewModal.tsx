@@ -1,7 +1,9 @@
 'use client';
 import { useState } from 'react';
-import { X, ExternalLink, Globe, Camera, FileText, Image as ImageIcon, Loader2 } from 'lucide-react';
+import { X, ExternalLink, Globe, Camera, FileText, Image as ImageIcon, Loader2, Check, Ban } from 'lucide-react';
+import { useSession } from 'next-auth/react';
 import { trpc } from '@/lib/trpc-client';
+import { StatusBadge } from './StatusBadge';
 
 function safeUrl(url: string): string {
   try {
@@ -44,18 +46,6 @@ function fmtType(type: string): string {
   return type.replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-function StatusBadge({ status }: { status: string }) {
-  const map: Record<string, string> = {
-    APPROVED: 'bg-green-500/15 text-green-400',
-    PENDING:  'bg-yellow-500/15 text-yellow-400',
-    REJECTED: 'bg-red-500/15 text-red-400',
-  };
-  return (
-    <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${map[status] ?? 'bg-gray-700 text-gray-400'}`}>
-      {status.charAt(0) + status.slice(1).toLowerCase()}
-    </span>
-  );
-}
 
 function PreviewArea({ item }: { item: ContentItemRow }) {
   if (item.type === 'IMAGE') {
@@ -174,9 +164,19 @@ export function ContentPreviewModal({
   onClose: () => void;
   onUpdated?: () => void;
 }) {
+  const { data: session } = useSession();
+  const isAdmin = ['ADMIN', 'SUPER_ADMIN'].includes(session?.user?.role ?? '');
+
+  const utils = trpc.useUtils();
   const [expiresAt, setExpiresAt] = useState(toDatetimeLocal(item.expiresAt ? new Date(item.expiresAt) : null));
   const setExpiry = trpc.content.setExpiry.useMutation({
     onSuccess: () => onUpdated?.(),
+  });
+  const approve = trpc.content.approve.useMutation({
+    onSuccess: () => { utils.content.pendingCount.invalidate(); onUpdated?.(); onClose(); },
+  });
+  const reject = trpc.content.reject.useMutation({
+    onSuccess: () => { utils.content.pendingCount.invalidate(); onUpdated?.(); onClose(); },
   });
 
   function handleSetExpiry() {
@@ -256,6 +256,34 @@ export function ContentPreviewModal({
           {setExpiry.isSuccess && <span className="text-xs text-green-400">Saved</span>}
           {setExpiry.isError && <span className="text-xs text-red-400">Error</span>}
         </div>
+
+        {/* Approve / Reject — admin only, shown when item is PENDING or REJECTED */}
+        {isAdmin && (item.status === 'PENDING' || item.status === 'REJECTED') && (
+          <div className="flex items-center gap-3 px-5 py-3 border-t border-gray-800 bg-gray-900/60">
+            <span className="text-xs text-gray-400 shrink-0">Review:</span>
+            <button
+              onClick={() => approve.mutate({ id: item.id })}
+              disabled={approve.isPending || reject.isPending}
+              className="flex items-center gap-1.5 rounded bg-green-700 hover:bg-green-600 disabled:opacity-50 px-3 py-1 text-xs font-medium text-white"
+            >
+              {approve.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <Check className="h-3 w-3" />}
+              Approve
+            </button>
+            {item.status === 'PENDING' && (
+              <button
+                onClick={() => reject.mutate({ id: item.id })}
+                disabled={approve.isPending || reject.isPending}
+                className="flex items-center gap-1.5 rounded bg-red-700 hover:bg-red-600 disabled:opacity-50 px-3 py-1 text-xs font-medium text-white"
+              >
+                {reject.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <Ban className="h-3 w-3" />}
+                Reject
+              </button>
+            )}
+            {(approve.isError || reject.isError) && (
+              <span className="text-xs text-red-400">Action failed</span>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
