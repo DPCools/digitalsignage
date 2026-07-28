@@ -3,6 +3,7 @@ import { useState, useRef, useEffect } from 'react';
 import { trpc } from '@/lib/trpc-client';
 import { Calendar, List, Plus, Trash2, ChevronLeft, ChevronRight, X, Monitor, Layers } from 'lucide-react';
 import { useSession } from 'next-auth/react';
+import { ConfirmButton } from '@/components/ui/ConfirmButton';
 
 // ─── constants ────────────────────────────────────────────────────────────────
 
@@ -128,6 +129,8 @@ function DetailPanel({
   groups,
   isAdmin,
   onDelete,
+  deletePending,
+  deleteError,
   onClose,
 }: {
   schedule: Schedule;
@@ -135,6 +138,8 @@ function DetailPanel({
   groups: GroupRow[];
   isAdmin: boolean;
   onDelete: (id: string) => void;
+  deletePending: boolean;
+  deleteError?: string | null;
   onClose: () => void;
 }) {
   const screenMap = Object.fromEntries(screens.map((s) => [s.id, s.name]));
@@ -193,13 +198,17 @@ function DetailPanel({
       </div>
 
       {isAdmin && (
-        <button
-          onClick={() => onDelete(schedule.id)}
-          className="flex items-center gap-1.5 text-xs text-red-400 hover:text-red-300 transition-colors"
+        <ConfirmButton
+          onConfirm={() => onDelete(schedule.id)}
+          pending={deletePending}
+          error={deleteError}
+          title="Delete schedule?"
+          message={<>Permanently delete <span className="font-medium text-white">{label}</span>? This can&rsquo;t be undone.</>}
+          triggerClassName="flex items-center gap-1.5 text-xs text-red-400 hover:text-red-300 transition-colors"
         >
           <Trash2 className="w-3.5 h-3.5" />
           Delete schedule
-        </button>
+        </ConfirmButton>
       )}
     </div>
   );
@@ -222,12 +231,16 @@ function CalendarView({
   groups,
   isAdmin,
   onDelete,
+  deletePending,
+  deleteError,
 }: {
   schedules: Schedule[];
   screens: ScreenRow[];
   groups: GroupRow[];
   isAdmin: boolean;
   onDelete: (id: string) => void;
+  deletePending: boolean;
+  deleteError?: string | null;
 }) {
   const [weekOffset, setWeekOffset] = useState(0);
   const [selected, setSelected] = useState<Schedule | null>(null);
@@ -327,6 +340,8 @@ function CalendarView({
             groups={groups}
             isAdmin={isAdmin}
             onDelete={(id) => { onDelete(id); setSelected(null); }}
+            deletePending={deletePending}
+            deleteError={deleteError}
             onClose={() => setSelected(null)}
           />
         </div>
@@ -341,10 +356,14 @@ function ListView({
   schedules,
   isAdmin,
   onDelete,
+  deletePending,
+  deleteError,
 }: {
   schedules: Schedule[];
   isAdmin: boolean;
   onDelete: (id: string) => void;
+  deletePending: boolean;
+  deleteError?: string | null;
 }) {
   if (schedules.length === 0) {
     return <p className="text-center text-gray-500 py-12">No schedules yet.</p>;
@@ -376,9 +395,17 @@ function ListView({
                 {s.isActive ? 'Active' : 'Inactive'}
               </span>
               {isAdmin && (
-                <button onClick={() => onDelete(s.id)} className="text-gray-600 hover:text-red-400 transition-colors">
+                <ConfirmButton
+                  onConfirm={() => onDelete(s.id)}
+                  pending={deletePending}
+                  error={deleteError}
+                  title="Delete schedule?"
+                  message={<>Permanently delete <span className="font-medium text-white">{label}</span>? This can&rsquo;t be undone.</>}
+                  triggerAriaLabel="Delete schedule"
+                  triggerClassName="text-gray-600 hover:text-red-400 transition-colors"
+                >
                   <Trash2 className="h-4 w-4" />
-                </button>
+                </ConfirmButton>
               )}
             </div>
           </div>
@@ -671,12 +698,16 @@ export default function SchedulesPage() {
           groups={groups as GroupRow[]}
           isAdmin={isAdmin}
           onDelete={(id) => remove.mutate({ id })}
+          deletePending={remove.isPending}
+          deleteError={remove.error?.message}
         />
       ) : (
         <ListView
           schedules={typedSchedules}
           isAdmin={isAdmin}
           onDelete={(id) => remove.mutate({ id })}
+          deletePending={remove.isPending}
+          deleteError={remove.error?.message}
         />
       )}
 

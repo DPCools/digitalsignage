@@ -6,6 +6,11 @@ import {
   BarChart2, LayoutDashboard, LogOut, Layers, Settings, FileCode,
 } from 'lucide-react';
 import { signOut } from 'next-auth/react';
+// PushNotificationButton temporarily hidden — Edge/desktop push subscription
+// investigation ongoing (AbortError: push service error, cause not yet
+// identified). Re-add the <PushNotificationButton /> render below once
+// resolved; the component and all its backend wiring are untouched.
+// import { PushNotificationButton } from './PushNotificationButton';
 
 const nav = [
   { href: '/', label: 'Overview', icon: LayoutDashboard },

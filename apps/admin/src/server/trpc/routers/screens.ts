@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { router, tenantProcedure, adminProcedure } from '../init';
 import { TRPCError } from '@trpc/server';
+import { isPairingCodeExpired } from '@/lib/pairing';
+import { resolveListEmails, sendEventEmail } from '@/lib/email-templates';
 
 export const screensRouter = router({
   list: tenantProcedure.query(({ ctx }) =>
@@ -72,7 +74,7 @@ export const screensRouter = router({
       if (!pairing || pairing.orgSlug) {
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'Invalid or already-used pairing code' });
       }
-      if (pairing.expiresAt < new Date()) {
+      if (isPairingCodeExpired(pairing)) {
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'Pairing code expired' });
       }
 
@@ -82,6 +84,7 @@ export const screensRouter = router({
           uniqueCode: input.code,
           groupId: input.groupId,
         },
+        include: { group: { select: { name: true, location: true } } },
       });
 
       // Atomic claim: updateMany checks orgSlug is still null to prevent TOCTOU race
@@ -94,6 +97,25 @@ export const screensRouter = router({
         await ctx.db.screen.delete({ where: { id: screen.id } });
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'Pairing code already used' });
       }
+
+      // Email the org about the new screen (fire-and-forget).
+      const db = ctx.db;
+      const location = screen.group ? (screen.group.location || screen.group.name) : '—';
+      const registeredBy = ctx.session.user.name ?? ctx.session.user.email;
+      void (async () => {
+        const tpl = await db.emailTemplate.findUnique({
+          where: { event: 'SCREEN_REGISTERED' },
+          select: { recipientListIds: true },
+        });
+        const recipients = await resolveListEmails(db, tpl?.recipientListIds ?? []);
+        await sendEventEmail(db, 'SCREEN_REGISTERED', {
+          screenName: input.name,
+          pairingCode: input.code,
+          location,
+          registeredBy,
+          registeredAt: new Date().toLocaleString('en-GB'),
+        }, recipients);
+      })().catch((err) => console.error('[email] SCREEN_REGISTERED dispatch failed:', err));
 
       return screen;
     }),
@@ -113,9 +135,10 @@ export const screensRouter = router({
 
   delete: adminProcedure
     .input(z.object({ id: z.string() }))
-    .mutation(({ ctx, input }) =>
-      ctx.db.screen.delete({ where: { id: input.id } })
-    ),
+    .mutation(async ({ ctx, input }) => {
+      await ctx.db.impression.deleteMany({ where: { screenId: input.id } });
+      return ctx.db.screen.delete({ where: { id: input.id } });
+    }),
 
   sendCommand: adminProcedure
     .input(z.object({
@@ -124,10 +147,19 @@ export const screensRouter = router({
     }))
     .mutation(async ({ ctx, input }) => {
       const { emitToScreen } = await import('@/server/socket');
-      const event = input.command === 'reload' ? 'screen:reload'
-        : input.command === 'screenshot' ? 'screen:screenshot'
-        : 'playlist:update';
-      await emitToScreen(ctx.orgSlug, input.screenId, event);
+
+      if (input.command === 'screenshot') {
+        // Write a Redis flag (60 s TTL).  The player polls /api/player/snapshot-trigger
+        // every 5 s and atomically consumes this flag — no socket timing dependency.
+        const { getRedis } = await import('@/lib/redis');
+        await getRedis().set(`snap:${ctx.orgSlug}:${input.screenId}`, '1', 'EX', 60);
+        // Best-effort immediate delivery via socket in case the player is already connected.
+        await emitToScreen(ctx.orgSlug, input.screenId, 'screen:screenshot');
+      } else {
+        const event = input.command === 'reload' ? 'screen:reload' : 'playlist:update';
+        await emitToScreen(ctx.orgSlug, input.screenId, event);
+      }
+
       return { ok: true };
     }),
 });

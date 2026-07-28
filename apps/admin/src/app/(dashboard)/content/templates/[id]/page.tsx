@@ -63,7 +63,7 @@ p {
 function buildSrcDoc(html: string, css: string, vars: TemplateVariable[]): string {
   let rendered = html;
   for (const v of vars) {
-    rendered = rendered.replaceAll(`{{${v.name}}}`, v.default || `[${v.name}]`);
+    rendered = rendered.split(`{{${v.name}}}`).join(v.default || `[${v.name}]`);
   }
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>${css}</style></head><body>${rendered}</body></html>`;
 }

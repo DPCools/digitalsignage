@@ -1,9 +1,9 @@
 'use client';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useSession } from 'next-auth/react';
 import { trpc } from '@/lib/trpc-client';
 import {
-  AlertTriangle, X, Key, Zap, Trash2, Edit2, Copy, Check, Loader2, Plus, Music,
+  AlertTriangle, X, Key, Zap, Trash2, Edit2, Copy, Check, Loader2, Plus, Volume2, Mail,
 } from 'lucide-react';
 
 // ---------------------------------------------------------------------------
@@ -38,8 +38,10 @@ type TemplateFormState = {
   severity: AlertSeverity;
   targetType: 'ALL' | 'GROUPS' | 'SCREENS';
   targetGroupIds: string[]; targetScreenIds: string[];
+  recipientListIds: string[];
   autoExpireMinutes: string;
   soundUrl: string;
+  soundRepeat: string;
 };
 
 const defaultTemplateForm = (): TemplateFormState => ({
@@ -47,8 +49,10 @@ const defaultTemplateForm = (): TemplateFormState => ({
   backgroundColor: '#FF0000', textColor: '#FFFFFF',
   severity: 'EMERGENCY',
   targetType: 'ALL', targetGroupIds: [], targetScreenIds: [],
+  recipientListIds: [],
   autoExpireMinutes: '',
   soundUrl: '',
+  soundRepeat: '30',
 });
 
 // ---------------------------------------------------------------------------
@@ -69,7 +73,8 @@ function TemplateModal({
 
   const groups = trpc.screenGroups.list.useQuery();
   const screens = trpc.screens.list.useQuery();
-  const { data: sounds } = trpc.settings.listSounds.useQuery();
+  const sounds = trpc.alertSounds.list.useQuery();
+  const recipientLists = trpc.recipientLists.list.useQuery();
   const create = trpc.alertTemplates.create.useMutation({ onSuccess: onSaved });
   const update = trpc.alertTemplates.update.useMutation({ onSuccess: onSaved });
 
@@ -92,8 +97,10 @@ function TemplateModal({
       targetType: form.targetType,
       targetGroupIds: form.targetGroupIds,
       targetScreenIds: form.targetScreenIds,
+      recipientListIds: form.recipientListIds,
       autoExpireMinutes: form.autoExpireMinutes ? parseInt(form.autoExpireMinutes, 10) : undefined,
       soundUrl: form.soundUrl || null,
+      soundRepeat: form.soundRepeat ? parseInt(form.soundRepeat, 10) : 30,
     };
     if (editId) {
       update.mutate({ id: editId, ...base });
@@ -203,35 +210,67 @@ function TemplateModal({
           </div>
         )}
 
+        {/* Alert sound */}
+        <div>
+          <span className="text-xs text-gray-400 block mb-2">Alert sound (played on screens when triggered)</span>
+          <select
+            value={form.soundUrl}
+            onChange={(e) => set('soundUrl', e.target.value)}
+            className="w-full rounded-lg bg-gray-800 border border-gray-700 px-3 py-2 text-white text-sm"
+          >
+            <option value="">— No sound —</option>
+            {sounds.data?.map((s) => (
+              <option key={s.id} value={s.url}>{s.name}</option>
+            ))}
+          </select>
+          {sounds.data?.length === 0 && (
+            <p className="text-xs text-gray-600 mt-1">Upload sounds in Settings → Alert Sounds.</p>
+          )}
+          {form.soundUrl && (
+            <div className="mt-2 flex items-center gap-2">
+              <span className="text-xs text-gray-400 shrink-0">Repeat</span>
+              <input
+                type="number" min={1} max={999} value={form.soundRepeat}
+                onChange={(e) => set('soundRepeat', e.target.value)}
+                className="w-20 rounded-lg bg-gray-800 border border-gray-700 px-3 py-1.5 text-white text-sm"
+              />
+              <span className="text-xs text-gray-400">times (default 30)</span>
+            </div>
+          )}
+        </div>
+
+        {/* Email recipient lists */}
+        <div>
+          <span className="text-xs text-gray-400 block mb-2">Email recipient lists (notified when this template is triggered)</span>
+          {(recipientLists.data ?? []).length === 0 ? (
+            <p className="text-xs text-gray-600">No recipient lists — create them in Settings → Recipient Lists.</p>
+          ) : (
+            <div className="flex flex-wrap gap-1.5">
+              {(recipientLists.data ?? []).map((l) => {
+                const on = form.recipientListIds.includes(l.id);
+                return (
+                  <button
+                    key={l.id}
+                    type="button"
+                    onClick={() => set('recipientListIds', toggleArr(form.recipientListIds, l.id))}
+                    className={`rounded-full px-2.5 py-0.5 text-xs border transition-colors ${
+                      on ? 'border-red-500 bg-red-950/30 text-red-200' : 'border-gray-700 bg-gray-800 text-gray-400 hover:text-gray-200'
+                    }`}
+                  >
+                    {l.name}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
         {/* Auto-expire */}
         <div>
           <span className="text-xs text-gray-400 block mb-1">Auto-clear after _ minutes (leave blank = manual only)</span>
           <input type="number" min={1} placeholder="e.g. 30" value={form.autoExpireMinutes}
             onChange={(e) => set('autoExpireMinutes', e.target.value)}
             className="w-32 rounded-lg bg-gray-800 border border-gray-700 px-3 py-2 text-white text-sm" />
-        </div>
-
-        {/* Sound */}
-        <div>
-          <div className="flex items-center gap-1.5 mb-1">
-            <Music className="w-3.5 h-3.5 text-gray-400" />
-            <span className="text-xs text-gray-400">Alert sound (optional)</span>
-          </div>
-          <select
-            value={form.soundUrl}
-            onChange={(e) => set('soundUrl', e.target.value)}
-            className="w-full rounded-lg bg-gray-800 border border-gray-700 px-3 py-2 text-white text-sm"
-          >
-            <option value="">No sound</option>
-            {sounds?.map((s) => (
-              <option key={s.id} value={s.url}>{s.name}</option>
-            ))}
-          </select>
-          {!sounds?.length && (
-            <p className="text-xs text-gray-500 mt-1">
-              Upload sounds in <strong className="text-gray-400">Settings → Alert Sounds</strong>.
-            </p>
-          )}
         </div>
 
         {error && <p className="text-sm text-red-400">{error}</p>}
@@ -255,14 +294,23 @@ function TemplateModal({
 // ---------------------------------------------------------------------------
 // NewKeyModal
 // ---------------------------------------------------------------------------
-function NewKeyModal({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
+function NewKeyModal({
+  onClose,
+  onCreated,
+}: {
+  onClose: () => void;
+  onCreated: (created: { rawKey: string; allowedSiteIds: string[] }) => void;
+}) {
   const [name, setName] = useState('');
   const [expiresAt, setExpiresAt] = useState('');
   const [rawKey, setRawKey] = useState('');
   const [copied, setCopied] = useState(false);
+  const [allowedSiteIds, setAllowedSiteIds] = useState<string[]>([]);
+
+  const groups = trpc.screenGroups.list.useQuery();
 
   const create = trpc.apiKeys.create.useMutation({
-    onSuccess: (data) => { setRawKey(data.rawKey); onCreated(); },
+    onSuccess: (data) => { setRawKey(data.rawKey); onCreated({ rawKey: data.rawKey, allowedSiteIds }); },
   });
 
   async function handleCopy() {
@@ -282,6 +330,11 @@ function NewKeyModal({ onClose, onCreated }: { onClose: () => void; onCreated: (
           <div className="rounded-lg bg-yellow-950/50 border border-yellow-800 px-4 py-3">
             <p className="text-xs text-yellow-400 font-medium">This key will not be shown again. Copy it now.</p>
           </div>
+          {allowedSiteIds.length > 0 && (
+            <p className="text-xs text-gray-500">
+              Restricted to {allowedSiteIds.length} site{allowedSiteIds.length !== 1 ? 's' : ''} — every trigger URL using this key must include a matching <code className="text-gray-400 font-mono">siteId</code>.
+            </p>
+          )}
           <div className="flex items-center gap-2 rounded-lg bg-gray-800 border border-gray-700 px-3 py-2">
             <code className="flex-1 text-xs text-green-400 break-all font-mono">{rawKey}</code>
             <button onClick={handleCopy} className="shrink-0 text-gray-400 hover:text-white">
@@ -312,6 +365,32 @@ function NewKeyModal({ onClose, onCreated }: { onClose: () => void; onCreated: (
           <input type="date" value={expiresAt} onChange={(e) => setExpiresAt(e.target.value)}
             className="w-full rounded-lg bg-gray-800 border border-gray-700 px-3 py-2 text-white text-sm" />
         </div>
+        <div>
+          <label className="text-xs text-gray-400 block mb-2">
+            Restrict to sites (optional) — leave empty for unrestricted, usable with any ?siteId=
+          </label>
+          {(groups.data ?? []).length === 0 ? (
+            <p className="text-xs text-gray-600">No screen groups yet.</p>
+          ) : (
+            <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto rounded-lg border border-gray-700 p-2">
+              {(groups.data ?? []).map((g) => {
+                const on = allowedSiteIds.includes(g.id);
+                return (
+                  <button
+                    key={g.id}
+                    type="button"
+                    onClick={() => setAllowedSiteIds((prev) => on ? prev.filter((x) => x !== g.id) : [...prev, g.id])}
+                    className={`rounded-full px-2.5 py-0.5 text-xs border transition-colors ${
+                      on ? 'border-red-500 bg-red-950/30 text-red-200' : 'border-gray-700 bg-gray-800 text-gray-400 hover:text-gray-200'
+                    }`}
+                  >
+                    {g.name} <span className="opacity-60">({g.type})</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
         {create.error && <p className="text-sm text-red-400">{create.error.message}</p>}
         <div className="flex gap-3">
           <button onClick={onClose}
@@ -319,13 +398,151 @@ function NewKeyModal({ onClose, onCreated }: { onClose: () => void; onCreated: (
             Cancel
           </button>
           <button
-            onClick={() => create.mutate({ name, expiresAt: expiresAt ? new Date(expiresAt).toISOString() : undefined })}
+            onClick={() => create.mutate({ name, expiresAt: expiresAt ? new Date(expiresAt).toISOString() : undefined, allowedSiteIds })}
             disabled={!name || create.isPending}
             className="flex-1 rounded-lg bg-red-600 py-2 text-sm font-medium text-white hover:bg-red-500 disabled:opacity-50 flex items-center justify-center gap-1">
             {create.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             Generate Key
           </button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// ApiUrlBuilder — turns the Axis IO Setup Guide's static example URL into a
+// live one built from real templates/sites/screens/recipient lists.
+// ---------------------------------------------------------------------------
+function ApiUrlBuilder({
+  orgSlug,
+  templates,
+  groups,
+  screens,
+  recipientLists,
+  prefillKey,
+}: {
+  orgSlug: string;
+  templates: { id: string; name: string }[] | undefined;
+  groups: { id: string; name: string; type: string }[] | undefined;
+  screens: { id: string; name: string; group: { id: string } | null }[] | undefined;
+  recipientLists: { id: string; name: string }[] | undefined;
+  prefillKey: { rawKey: string; allowedSiteIds: string[] } | null;
+}) {
+  const [templateId, setTemplateId] = useState('');
+  const [siteId, setSiteId] = useState('');
+  const [screenIds, setScreenIds] = useState<string[]>([]);
+  const [recipientListIds, setRecipientListIds] = useState<string[]>([]);
+  const [apiKey, setApiKey] = useState('');
+  const [copied, setCopied] = useState(false);
+
+  // Auto-fill the real key right after creation (raw values are never
+  // retrievable again afterward, by design) and pre-select its site if it's
+  // locked to exactly one. Tracks which prefillKey was already applied so
+  // this fires exactly once per newly-created key, not on every render.
+  const [lastAppliedKey, setLastAppliedKey] = useState<typeof prefillKey>(null);
+  if (prefillKey && prefillKey !== lastAppliedKey) {
+    setLastAppliedKey(prefillKey);
+    setApiKey(prefillKey.rawKey);
+    if (prefillKey.allowedSiteIds.length === 1) setSiteId(prefillKey.allowedSiteIds[0]);
+  }
+
+  function toggleArr(arr: string[], id: string) {
+    return arr.includes(id) ? arr.filter((x) => x !== id) : [...arr, id];
+  }
+
+  const screensAtSite = (screens ?? []).filter((s) => !siteId || s.group?.id === siteId);
+
+  const params = new URLSearchParams({ orgSlug, templateId: templateId || 'YOUR_TEMPLATE_ID' });
+  if (siteId) params.set('siteId', siteId);
+  if (screenIds.length > 0) params.set('screenIds', screenIds.join(','));
+  if (recipientListIds.length > 0) params.set('recipientListIds', recipientListIds.join(','));
+  params.set('apiKey', apiKey || 'YOUR_KEY');
+  const url = `https://YOUR-DOMAIN/api/v1/alerts/trigger?${params.toString()}`;
+
+  async function handleCopy() {
+    await copyText(url);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  }
+
+  const field = 'w-full rounded-lg bg-gray-800 border border-gray-700 px-3 py-2 text-white text-sm';
+
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <label className="text-xs text-gray-400 block mb-1">Template</label>
+          <select value={templateId} onChange={(e) => setTemplateId(e.target.value)} className={field}>
+            <option value="">— Select —</option>
+            {(templates ?? []).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+        </div>
+        <div>
+          <label className="text-xs text-gray-400 block mb-1">Site (optional)</label>
+          <select value={siteId} onChange={(e) => { setSiteId(e.target.value); setScreenIds([]); }} className={field}>
+            <option value="">— Whole org / template default —</option>
+            {(groups ?? []).map((g) => <option key={g.id} value={g.id}>{g.name} ({g.type})</option>)}
+          </select>
+        </div>
+      </div>
+
+      {siteId && (
+        <div>
+          <label className="text-xs text-gray-400 block mb-1">Screens at this site (optional — leave empty for all)</label>
+          {screensAtSite.length === 0 ? (
+            <p className="text-xs text-gray-600">No screens assigned to this site.</p>
+          ) : (
+            <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto rounded-lg border border-gray-700 p-2">
+              {screensAtSite.map((s) => {
+                const on = screenIds.includes(s.id);
+                return (
+                  <button key={s.id} type="button" onClick={() => setScreenIds(toggleArr(screenIds, s.id))}
+                    className={`rounded-full px-2.5 py-0.5 text-xs border transition-colors ${
+                      on ? 'border-red-500 bg-red-950/30 text-red-200' : 'border-gray-700 bg-gray-800 text-gray-400 hover:text-gray-200'
+                    }`}>
+                    {s.name}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      <div>
+        <label className="text-xs text-gray-400 block mb-1">Recipient lists (optional — overrides the template's own)</label>
+        {(recipientLists ?? []).length === 0 ? (
+          <p className="text-xs text-gray-600">No recipient lists — create them in Settings → Recipient Lists.</p>
+        ) : (
+          <div className="flex flex-wrap gap-1.5">
+            {(recipientLists ?? []).map((l) => {
+              const on = recipientListIds.includes(l.id);
+              return (
+                <button key={l.id} type="button" onClick={() => setRecipientListIds(toggleArr(recipientListIds, l.id))}
+                  className={`rounded-full px-2.5 py-0.5 text-xs border transition-colors ${
+                    on ? 'border-red-500 bg-red-950/30 text-red-200' : 'border-gray-700 bg-gray-800 text-gray-400 hover:text-gray-200'
+                  }`}>
+                  {l.name}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      <div>
+        <label className="text-xs text-gray-400 block mb-1">
+          API key {prefillKey ? '(auto-filled from the key you just created)' : '(paste your saved key — raw values can\'t be retrieved again)'}
+        </label>
+        <input value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="sgk_…" className={`${field} font-mono`} />
+      </div>
+
+      <div className="flex items-start gap-2 rounded-lg bg-gray-800 border border-gray-700 px-3 py-2.5">
+        <code className="flex-1 text-xs text-green-400 font-mono break-all">{url}</code>
+        <button onClick={handleCopy} className="shrink-0 text-gray-400 hover:text-white mt-0.5">
+          {copied ? <Check className="h-4 w-4 text-green-400" /> : <Copy className="h-4 w-4" />}
+        </button>
       </div>
     </div>
   );
@@ -344,6 +561,8 @@ export default function AlertsPage() {
   const [adHocMessage, setAdHocMessage] = useState('');
   const [adHocSeverity, setAdHocSeverity] = useState<AlertSeverity>('EMERGENCY');
   const [adHocSoundUrl, setAdHocSoundUrl] = useState('');
+  const [adHocSoundRepeat, setAdHocSoundRepeat] = useState('30');
+  const [adHocListIds, setAdHocListIds] = useState<string[]>([]);
 
   // ---- Tab 2 state
   const [templateModal, setTemplateModal] = useState<{ open: boolean; editId?: string; initial: TemplateFormState }>({
@@ -354,17 +573,15 @@ export default function AlertsPage() {
   // ---- Tab 3 state
   const [showNewKey, setShowNewKey] = useState(false);
   const [deleteKeyId, setDeleteKeyId] = useState<string | null>(null);
-  const [urlCopied, setUrlCopied] = useState(false);
+  const [justCreatedKey, setJustCreatedKey] = useState<{ rawKey: string; allowedSiteIds: string[] } | null>(null);
 
   // ---- Queries / mutations
-  const { data: sounds } = trpc.settings.listSounds.useQuery();
+  const { data: sounds } = trpc.alertSounds.list.useQuery();
+  const { data: recipientLists } = trpc.recipientLists.list.useQuery();
   const { data: alerts, refetch: refetchAlerts } = trpc.alerts.list.useQuery();
   const active = trpc.alerts.getActive.useQuery();
   const createAlert = trpc.alerts.create.useMutation({
-    onSuccess: () => {
-      refetchAlerts(); active.refetch();
-      setAdHocTitle(''); setAdHocMessage(''); setAdHocSeverity('EMERGENCY'); setAdHocSoundUrl('');
-    },
+    onSuccess: () => { refetchAlerts(); active.refetch(); setAdHocTitle(''); setAdHocMessage(''); setAdHocSeverity('EMERGENCY'); setAdHocSoundUrl(''); setAdHocSoundRepeat('30'); setAdHocListIds([]); },
   });
   const deactivate = trpc.alerts.deactivate.useMutation({
     onSuccess: () => { refetchAlerts(); active.refetch(); },
@@ -384,9 +601,28 @@ export default function AlertsPage() {
     onSuccess: () => { refetchKeys(); setDeleteKeyId(null); },
   });
 
+  const { data: groups } = trpc.screenGroups.list.useQuery();
+  const { data: allScreens } = trpc.screens.list.useQuery();
+
+  // Templates tab stays hidden until Ctrl+Shift+Alt+T is pressed together —
+  // reveals for the rest of the session, same idiom as the Danger Zone
+  // reveal gesture in Settings. If it's somehow the active tab when hidden
+  // (e.g. state left over from a previous reveal), fall back to Active Alert.
+  const [templatesRevealed, setTemplatesRevealed] = useState(false);
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.ctrlKey && e.shiftKey && e.altKey && e.key.toLowerCase() === 't') setTemplatesRevealed(true);
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  useEffect(() => {
+    if (!templatesRevealed && tab === 'templates') setTab('active');
+  }, [templatesRevealed, tab]);
+
   const TABS: { id: Tab; label: string }[] = [
     { id: 'active', label: 'Active Alert' },
-    { id: 'templates', label: 'Templates' },
+    ...(templatesRevealed ? [{ id: 'templates' as const, label: 'Templates' }] : []),
     { id: 'apikeys', label: 'API Keys' },
   ];
 
@@ -401,14 +637,12 @@ export default function AlertsPage() {
     return new Date(d).toLocaleDateString();
   }
 
-  const exampleUrl = `https://YOUR-DOMAIN/api/v1/alerts/trigger?orgSlug=${orgSlug}&templateId=YOUR_TEMPLATE_ID&apiKey=YOUR_KEY`;
-
   return (
     <div className="space-y-6">
       {/* Header */}
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold">Emergency Alerts</h1>
-        {tab === 'templates' && (
+        {templatesRevealed && tab === 'templates' && (
           <button onClick={() => setTemplateModal({ open: true, initial: defaultTemplateForm() })}
             className="flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-500">
             <Plus className="h-4 w-4" /> New Template
@@ -477,24 +711,65 @@ export default function AlertsPage() {
                 </label>
               ))}
             </div>
-            {/* Sound selector */}
-            {sounds && sounds.length > 0 && (
-              <div className="flex items-center gap-2">
-                <Music className="h-4 w-4 text-gray-400 shrink-0" />
-                <select
-                  value={adHocSoundUrl}
-                  onChange={(e) => setAdHocSoundUrl(e.target.value)}
-                  className="flex-1 rounded-lg bg-gray-800 border border-gray-700 px-3 py-2 text-white text-sm"
-                >
-                  <option value="">No sound</option>
-                  {sounds.map((s) => (
-                    <option key={s.id} value={s.url}>{s.name}</option>
-                  ))}
-                </select>
-              </div>
-            )}
+            {/* Sound picker */}
+            <div>
+              <span className="text-xs text-gray-400 block mb-1.5 flex items-center gap-1.5">
+                <Volume2 className="w-3.5 h-3.5" /> Alert sound
+              </span>
+              <select
+                value={adHocSoundUrl}
+                onChange={(e) => setAdHocSoundUrl(e.target.value)}
+                className="w-full rounded-lg bg-gray-800 border border-gray-700 px-3 py-2 text-white text-sm"
+              >
+                <option value="">— No sound —</option>
+                {sounds?.map((s) => (
+                  <option key={s.id} value={s.url}>{s.name}</option>
+                ))}
+              </select>
+              {sounds?.length === 0 && (
+                <p className="text-xs text-gray-600 mt-1">Upload sounds in Settings → Alert Sounds.</p>
+              )}
+              {adHocSoundUrl && (
+                <div className="mt-2 flex items-center gap-2">
+                  <span className="text-xs text-gray-400 shrink-0">Repeat</span>
+                  <input
+                    type="number" min={1} max={999} value={adHocSoundRepeat}
+                    onChange={(e) => setAdHocSoundRepeat(e.target.value)}
+                    className="w-20 rounded-lg bg-gray-800 border border-gray-700 px-3 py-1.5 text-white text-sm"
+                  />
+                  <span className="text-xs text-gray-400">times (default 30)</span>
+                </div>
+              )}
+            </div>
+            {/* Email recipient lists */}
+            <div>
+              <span className="text-xs text-gray-400 block mb-1.5 flex items-center gap-1.5">
+                <Mail className="w-3.5 h-3.5" /> Email recipient lists
+              </span>
+              {(recipientLists ?? []).length === 0 ? (
+                <p className="text-xs text-gray-600">No recipient lists — create them in Settings → Recipient Lists.</p>
+              ) : (
+                <div className="flex flex-wrap gap-1.5">
+                  {(recipientLists ?? []).map((l) => {
+                    const on = adHocListIds.includes(l.id);
+                    return (
+                      <button
+                        key={l.id}
+                        type="button"
+                        onClick={() => setAdHocListIds((prev) => on ? prev.filter((x) => x !== l.id) : [...prev, l.id])}
+                        className={`rounded-full px-2.5 py-0.5 text-xs border transition-colors ${
+                          on ? 'border-red-500 bg-red-950/30 text-red-200' : 'border-gray-700 bg-gray-800 text-gray-400 hover:text-gray-200'
+                        }`}
+                      >
+                        {l.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
             {createAlert.error && <p className="text-sm text-red-400">{createAlert.error.message}</p>}
-            <button suppressHydrationWarning onClick={() => createAlert.mutate({ title: adHocTitle, message: adHocMessage, severity: adHocSeverity, soundUrl: adHocSoundUrl || undefined })}
+            <button suppressHydrationWarning onClick={() => createAlert.mutate({ title: adHocTitle, message: adHocMessage, severity: adHocSeverity, soundUrl: adHocSoundUrl || undefined, soundRepeat: adHocSoundUrl ? parseInt(adHocSoundRepeat, 10) : undefined, recipientListIds: adHocListIds })}
               disabled={!adHocTitle || !adHocMessage || createAlert.isPending}
               className="flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-500 disabled:opacity-50">
               {createAlert.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Zap className="h-4 w-4" />}
@@ -524,7 +799,7 @@ export default function AlertsPage() {
       {/* ------------------------------------------------------------------ */}
       {/* Tab 2: Templates                                                     */}
       {/* ------------------------------------------------------------------ */}
-      {tab === 'templates' && (
+      {templatesRevealed && tab === 'templates' && (
         <div className="space-y-3">
           {templates?.map((t) => (
             <div key={t.id} className="rounded-xl border border-gray-800 bg-gray-900 p-4 flex items-center justify-between gap-4">
@@ -577,8 +852,10 @@ export default function AlertsPage() {
                       severity: (t.severity as AlertSeverity | undefined) ?? 'EMERGENCY',
                       targetType: t.targetType as 'ALL' | 'GROUPS' | 'SCREENS',
                       targetGroupIds: t.targetGroupIds, targetScreenIds: t.targetScreenIds,
+                      recipientListIds: (t as { recipientListIds?: string[] }).recipientListIds ?? [],
                       autoExpireMinutes: t.autoExpireMinutes?.toString() ?? '',
-                      soundUrl: t.soundUrl ?? '',
+                      soundUrl: (t as { soundUrl?: string | null }).soundUrl ?? '',
+                      soundRepeat: String((t as { soundRepeat?: number }).soundRepeat ?? 30),
                     },
                   })}
                   className="rounded-lg p-1.5 text-gray-400 hover:text-white hover:bg-gray-800">
@@ -658,28 +935,30 @@ export default function AlertsPage() {
             )}
           </div>
 
-          {/* Axis IO Setup Guide */}
+          {/* Axis IO Setup Guide / API URL builder */}
           <div className="rounded-xl border border-gray-800 bg-gray-900 p-5 space-y-4">
             <h3 className="font-semibold text-white flex items-center gap-2">
               <Key className="h-4 w-4 text-gray-400" /> Axis IO Setup Guide
             </h3>
             <p className="text-sm text-gray-400">
-              Use the endpoint below to trigger an alert template from an Axis camera or other device:
+              Pick a template, optionally scope it to a site/screens/recipient lists, and paste the
+              generated URL into an Axis camera or other device.
             </p>
-            <div className="flex items-start gap-2 rounded-lg bg-gray-800 border border-gray-700 px-3 py-2.5">
-              <code className="flex-1 text-xs text-green-400 font-mono break-all">{exampleUrl}</code>
-              <button onClick={async () => { await copyText(exampleUrl); setUrlCopied(true); setTimeout(() => setUrlCopied(false), 2000); }}
-                className="shrink-0 text-gray-400 hover:text-white mt-0.5">
-                {urlCopied ? <Check className="h-4 w-4 text-green-400" /> : <Copy className="h-4 w-4" />}
-              </button>
-            </div>
+            <ApiUrlBuilder
+              orgSlug={orgSlug}
+              templates={templates}
+              groups={groups}
+              screens={allScreens}
+              recipientLists={recipientLists}
+              prefillKey={justCreatedKey}
+            />
             <ol className="list-decimal list-inside space-y-1 text-sm text-gray-400">
-              <li>Create an API key above and note its value.</li>
+              <li>Create an API key above (optionally restricted to specific sites).</li>
               <li>Create an Alert Template for the alert you want to trigger.</li>
-              <li>Copy the <code className="text-gray-300 font-mono text-xs">templateId</code> from the template list.</li>
+              <li>Build the URL above — site/screens/recipient lists are optional overrides.</li>
               <li>On your Axis device, go to <strong className="text-gray-300">System &rarr; Events &rarr; Rules</strong>.</li>
               <li>Add a new rule with Action <em className="text-gray-300">Send notification through HTTP</em>.</li>
-              <li>Paste the URL above, replacing <code className="text-gray-300 font-mono text-xs">YOUR-DOMAIN</code>, <code className="text-gray-300 font-mono text-xs">YOUR_TEMPLATE_ID</code>, and <code className="text-gray-300 font-mono text-xs">YOUR_KEY</code>. The <code className="text-gray-300 font-mono text-xs">orgSlug</code> is already filled in.</li>
+              <li>Paste the URL, replacing <code className="text-gray-300 font-mono text-xs">YOUR-DOMAIN</code> with your real domain.</li>
               <li>Set the method to <code className="text-gray-300 font-mono text-xs">POST</code> and save.</li>
             </ol>
           </div>
@@ -722,7 +1001,7 @@ export default function AlertsPage() {
       {showNewKey && (
         <NewKeyModal
           onClose={() => setShowNewKey(false)}
-          onCreated={() => refetchKeys()}
+          onCreated={(created) => { refetchKeys(); setJustCreatedKey(created); }}
         />
       )}
 

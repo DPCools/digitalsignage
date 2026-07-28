@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { router, tenantProcedure, adminProcedure } from '../init';
 import { emitToOrg, emitToScreen } from '@/server/socket';
+import { pushAlertAudio, stopAlertAudio } from '@/lib/audio-bridge';
+import { resolveListEmails, sendEventEmail, getBaseUrl, getOrgName } from '@/lib/email-templates';
+import { sendPushToOrg } from '@/lib/webpush';
 import type { EmergencyAlertConfig } from '@signflow/types';
 import { TRPCError } from '@trpc/server';
 
@@ -14,8 +17,10 @@ const templateInput = z.object({
   targetType: z.enum(['ALL', 'GROUPS', 'SCREENS']).default('ALL'),
   targetGroupIds: z.array(z.string()).default([]),
   targetScreenIds: z.array(z.string()).default([]),
+  recipientListIds: z.array(z.string()).default([]),
   autoExpireMinutes: z.number().int().positive().optional(),
   soundUrl: z.string().url().optional().nullable(),
+  soundRepeat: z.number().int().min(1).max(999).default(30).optional(),
 });
 
 export const alertTemplatesRouter = router({
@@ -112,6 +117,7 @@ export const alertTemplatesRouter = router({
         } else {
           existing.screenIds.forEach((id) => emitToScreen(ctx.orgSlug, id, 'alert:clear'));
         }
+        stopAlertAudio(existing.id);
       }
 
       // Deactivate existing alerts and create the new one atomically
@@ -124,9 +130,11 @@ export const alertTemplatesRouter = router({
             backgroundColor: template.backgroundColor,
             textColor: template.textColor,
             severity: template.severity,
-            soundUrl: template.soundUrl ?? null,
+            soundUrl: template.soundUrl ?? undefined,
+            soundRepeat: template.soundRepeat,
             templateId: template.id,
             screenIds,
+            recipientListIds: template.recipientListIds,
             isActive: true,
             expiresAt: template.autoExpireMinutes
               ? new Date(Date.now() + template.autoExpireMinutes * 60_000)
@@ -148,6 +156,7 @@ export const alertTemplatesRouter = router({
         severity: alert.severity as EmergencyAlertConfig['severity'],
         expiresAt: alert.expiresAt?.toISOString(),
         soundUrl: alert.soundUrl ?? undefined,
+        soundRepeat: alert.soundRepeat,
       };
 
       if (screenIds.length === 0) {
@@ -155,6 +164,32 @@ export const alertTemplatesRouter = router({
       } else {
         alert.screenIds.forEach((id) => emitToScreen(ctx.orgSlug, id, 'alert:emergency', payload));
       }
+      void pushAlertAudio(ctx.db, alert.id, alert.screenIds, alert.soundUrl, alert.soundRepeat);
+
+      // Email the alert to the template's recipient lists (fire-and-forget).
+      const db = ctx.db;
+      const orgSlug = ctx.orgSlug;
+      void (async () => {
+        const [recipients, orgName] = await Promise.all([
+          resolveListEmails(db, alert.recipientListIds),
+          getOrgName(orgSlug),
+        ]);
+        await sendEventEmail(db, 'ALERT_TRIGGERED', {
+          alertTitle: alert.title,
+          alertMessage: alert.message,
+          severity: alert.severity,
+          triggeredAt: alert.createdAt.toLocaleString('en-GB'),
+          screens: alert.screenIds.length === 0 ? 'All screens' : `${alert.screenIds.length} screen(s)`,
+          orgName,
+          alertLink: `${getBaseUrl()}/alerts`,
+        }, recipients);
+      })().catch((err) => console.error('[email] ALERT_TRIGGERED dispatch failed:', err));
+
+      void sendPushToOrg(orgSlug, 'ALERT_TRIGGERED', {
+        title: `[${alert.severity}] ${alert.title}`,
+        body: alert.message,
+        url: `${getBaseUrl()}/alerts`,
+      });
 
       return alert;
     }),

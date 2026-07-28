@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { router, tenantProcedure, adminProcedure } from '../init';
 import { sanitizeHtml } from '@/lib/sanitize';
 import { TRPCError } from '@trpc/server';
+import type { TenantPrisma } from '@signflow/db';
 
 const variableSchema = z.array(z.object({
   name: z.string(),
@@ -9,13 +10,31 @@ const variableSchema = z.array(z.object({
   default: z.unknown().optional(),
 }));
 
+// Explicit output schema breaks tRPC's client-side type inference away from
+// Prisma's deeply recursive Json return type, which otherwise blows past
+// TypeScript's instantiation depth limit in the admin app's build.
+const templateOutput = z.object({
+  id: z.string(),
+  name: z.string(),
+  html: z.string(),
+  css: z.string().nullable(),
+  variables: z.unknown(),
+  thumbnail: z.string().nullable(),
+  createdBy: z.string(),
+  createdAt: z.date(),
+  updatedAt: z.date(),
+});
+
 export const templatesRouter = router({
-  list: tenantProcedure.query(({ ctx }) =>
-    ctx.db.template.findMany({ orderBy: { createdAt: 'desc' } })
-  ),
+  list: tenantProcedure
+    .output(z.array(templateOutput))
+    .query(({ ctx }) =>
+      ctx.db.template.findMany({ orderBy: { createdAt: 'desc' } })
+    ),
 
   get: tenantProcedure
     .input(z.object({ id: z.string() }))
+    .output(templateOutput)
     .query(async ({ ctx, input }) => {
       const t = await ctx.db.template.findUnique({ where: { id: input.id } });
       if (!t) throw new TRPCError({ code: 'NOT_FOUND' });
@@ -29,13 +48,14 @@ export const templatesRouter = router({
       css: z.string().optional(),
       variables: variableSchema.default([]),
     }))
+    .output(templateOutput)
     .mutation(({ ctx, input }) =>
       ctx.db.template.create({
         data: {
           name: input.name,
           html: sanitizeHtml(input.html),
           css: input.css ?? null,
-          variables: input.variables as unknown as Parameters<typeof ctx.db.template.create>[0]['data']['variables'],
+          variables: input.variables as unknown as TenantPrisma.InputJsonValue,
           createdBy: ctx.session.user.id,
         },
       })
@@ -49,6 +69,7 @@ export const templatesRouter = router({
       css: z.string().nullable().optional(),
       variables: variableSchema.optional(),
     }))
+    .output(templateOutput)
     .mutation(({ ctx, input }) => {
       const { id, html, variables, ...rest } = input;
       return ctx.db.template.update({
@@ -57,7 +78,7 @@ export const templatesRouter = router({
           ...rest,
           html: html !== undefined ? sanitizeHtml(html) : undefined,
           variables: variables !== undefined
-            ? variables as unknown as Parameters<typeof ctx.db.template.update>[0]['data']['variables']
+            ? variables as unknown as TenantPrisma.InputJsonValue
             : undefined,
         },
       });

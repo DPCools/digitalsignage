@@ -9,7 +9,7 @@ type TemplateRow = {
   id: string;
   name: string;
   html: string;
-  createdAt: Date;
+  createdAt: string;
   variables: unknown;
 };
 

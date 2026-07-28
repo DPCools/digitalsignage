@@ -1,0 +1,2 @@
+ALTER TABLE "Playlist" ADD COLUMN IF NOT EXISTS "layoutPreset" TEXT;
+ALTER TABLE "Playlist" ADD COLUMN IF NOT EXISTS "cellConfig" JSONB;
