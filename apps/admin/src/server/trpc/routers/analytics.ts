@@ -106,4 +106,25 @@ export const analyticsRouter = router({
         orderBy: { playedAt: 'desc' },
       });
     }),
+
+  byDay: tenantProcedure
+    .input(daysInput)
+    .query(async ({ ctx, input }) => {
+      const since = new Date(Date.now() - input.days * 86400000);
+      const rows = await ctx.db.$queryRaw<Array<{ date: string; plays: bigint; total_ms: bigint }>>`
+        SELECT
+          DATE_TRUNC('day', "playedAt")::date::text AS date,
+          COUNT(*)::bigint                           AS plays,
+          COALESCE(SUM("durationMs"), 0)::bigint     AS total_ms
+        FROM "Impression"
+        WHERE "playedAt" >= ${since}
+        GROUP BY 1
+        ORDER BY 1 ASC
+      `;
+      return rows.map((r) => ({
+        date:    r.date,
+        plays:   Number(r.plays),
+        totalMs: Number(r.total_ms),
+      }));
+    }),
 });
