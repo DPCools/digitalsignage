@@ -1,5 +1,5 @@
 'use client';
-import { useState, useRef, useEffect } from 'react';
+import { useState } from 'react';
 import { trpc } from '@/lib/trpc-client';
 import { Calendar, List, Plus, Trash2, ChevronLeft, ChevronRight, X, Monitor, Layers } from 'lucide-react';
 import { useSession } from 'next-auth/react';
@@ -7,22 +7,12 @@ import { ConfirmButton } from '@/components/ui/ConfirmButton';
 
 // ─── constants ────────────────────────────────────────────────────────────────
 
-const DAYS_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const DOW_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899'];
 
 function hashColor(id: string): string {
   const h = id.split('').reduce((acc, c) => (acc * 31 + c.charCodeAt(0)) | 0, 0);
   return COLORS[Math.abs(h) % COLORS.length];
-}
-
-// Monday-based ISO week start
-function isoWeekStart(d: Date): Date {
-  const day = new Date(d);
-  day.setHours(0, 0, 0, 0);
-  const dow = (day.getDay() + 6) % 7; // 0=Mon
-  day.setDate(day.getDate() - dow);
-  return day;
 }
 
 function addDays(d: Date, n: number): Date {
@@ -39,16 +29,6 @@ function toDateOnly(d: Date | string): Date {
   const r = new Date(d);
   r.setHours(0, 0, 0, 0);
   return r;
-}
-
-function fmtRange(start: Date, end: Date): string {
-  const opts: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' };
-  const startStr = start.toLocaleDateString(undefined, opts);
-  const endStr   = end.toLocaleDateString(undefined, opts);
-  if (start.getFullYear() !== end.getFullYear()) {
-    return `${start.toLocaleDateString(undefined, { ...opts, year: 'numeric' })} – ${end.toLocaleDateString(undefined, { ...opts, year: 'numeric' })}`;
-  }
-  return `${startStr} – ${endStr}`;
 }
 
 // ─── schedule visibility logic ────────────────────────────────────────────────
@@ -92,36 +72,30 @@ function scheduleOnDay(s: Schedule, day: Date): boolean {
 type ScreenRow = { id: string; name: string; group: { id: string; name: string } | null };
 type GroupRow  = { id: string; name: string };
 
-// ─── schedule block ───────────────────────────────────────────────────────────
+// ─── day event card (side panel list item) ───────────────────────────────────
 
-function ScheduleBlock({
-  schedule,
-  onClick,
-}: {
-  schedule: Schedule;
-  onClick: (s: Schedule) => void;
-}) {
+function DayEventCard({ schedule, onClick }: { schedule: Schedule; onClick: () => void }) {
   const color = hashColor(schedule.playlist.id);
   const label = schedule.name || schedule.playlist.name;
   const time  = schedule.startTime
-    ? `${schedule.startTime}${schedule.endTime ? `–${schedule.endTime}` : ''}`
+    ? `${schedule.startTime}${schedule.endTime ? ` – ${schedule.endTime}` : ''}`
     : 'All day';
 
   return (
     <button
-      onClick={() => onClick(schedule)}
+      onClick={onClick}
       style={{ borderLeftColor: color, opacity: schedule.isActive ? 1 : 0.4 }}
-      className="w-full text-left rounded-md bg-gray-800 border border-gray-700 border-l-4 px-2 py-1.5 mb-1 hover:bg-gray-700 transition-colors"
+      className="w-full text-left rounded-lg bg-gray-800 border border-gray-700 border-l-4 px-3 py-2 hover:bg-gray-700 transition-colors"
     >
-      <p className={`text-xs font-medium text-white leading-tight truncate ${!schedule.isActive ? 'line-through' : ''}`}>
+      <p className={`text-sm font-medium text-white leading-tight truncate ${!schedule.isActive ? 'line-through' : ''}`}>
         {label}
       </p>
-      <p className="text-[10px] text-gray-400 mt-0.5">{time}</p>
+      <p className="text-xs text-gray-400 mt-0.5">{time}</p>
     </button>
   );
 }
 
-// ─── detail popover ───────────────────────────────────────────────────────────
+// ─── detail panel ─────────────────────────────────────────────────────────────
 
 function DetailPanel({
   schedule,
@@ -148,7 +122,7 @@ function DetailPanel({
   const label     = schedule.name || schedule.playlist.name;
 
   return (
-    <div className="rounded-xl border border-gray-700 bg-gray-900 shadow-2xl p-5 space-y-4 w-80">
+    <div className="rounded-xl border border-gray-700 bg-gray-900 shadow-2xl p-5 space-y-4 w-full">
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: color }} />
@@ -242,110 +216,137 @@ function CalendarView({
   deletePending: boolean;
   deleteError?: string | null;
 }) {
-  const [weekOffset, setWeekOffset] = useState(0);
-  const [selected, setSelected] = useState<Schedule | null>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
+  const today = toDateOnly(new Date());
+  const [monthOffset, setMonthOffset] = useState(0);
+  const [selectedDay, setSelectedDay] = useState<Date>(today);
+  const [selectedSchedule, setSelectedSchedule] = useState<Schedule | null>(null);
 
-  const today     = new Date();
-  const weekStart = addDays(isoWeekStart(today), weekOffset * 7);
-  const weekDays  = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
-  const weekEnd   = weekDays[6];
+  const viewMonth   = new Date(today.getFullYear(), today.getMonth() + monthOffset, 1);
+  const monthLabel  = viewMonth.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+  const daysInMonth = new Date(viewMonth.getFullYear(), viewMonth.getMonth() + 1, 0).getDate();
+  const firstWeekday = viewMonth.getDay(); // 0 = Sun
+  const gridStart   = addDays(viewMonth, -firstWeekday);
+  const totalCells  = Math.ceil((firstWeekday + daysInMonth) / 7) * 7;
+  const gridDays    = Array.from({ length: totalCells }, (_, i) => addDays(gridStart, i));
 
-  useEffect(() => {
-    function handleClick(e: MouseEvent) {
-      if (panelRef.current && !panelRef.current.contains(e.target as Node)) {
-        setSelected(null);
-      }
-    }
-    if (selected) document.addEventListener('mousedown', handleClick);
-    return () => document.removeEventListener('mousedown', handleClick);
-  }, [selected]);
+  function selectDay(day: Date) {
+    setSelectedDay(day);
+    setSelectedSchedule(null);
+  }
+
+  const daySchedules = schedules
+    .filter((s) => scheduleOnDay(s, selectedDay))
+    .sort((a, b) => (a.startTime ?? '').localeCompare(b.startTime ?? ''));
 
   return (
-    <div className="space-y-3">
-      {/* week navigation */}
-      <div className="flex items-center gap-3">
-        <button
-          onClick={() => setWeekOffset((n) => n - 1)}
-          className="rounded-lg border border-gray-700 p-1.5 text-gray-400 hover:text-white hover:border-gray-600 transition-colors"
-        >
-          <ChevronLeft className="w-4 h-4" />
-        </button>
-        <span className="text-sm text-gray-300 min-w-[180px] text-center">
-          {weekOffset === 0 ? 'This week · ' : ''}{fmtRange(weekStart, weekEnd)}
-        </span>
-        <button
-          onClick={() => setWeekOffset((n) => n + 1)}
-          className="rounded-lg border border-gray-700 p-1.5 text-gray-400 hover:text-white hover:border-gray-600 transition-colors"
-        >
-          <ChevronRight className="w-4 h-4" />
-        </button>
-        {weekOffset !== 0 && (
+    <div className="flex flex-col lg:flex-row gap-4">
+      {/* month grid */}
+      <div className="flex-1 space-y-3 min-w-0">
+        {/* month navigation */}
+        <div className="flex items-center gap-3">
           <button
-            onClick={() => setWeekOffset(0)}
-            className="text-xs text-blue-400 hover:text-blue-300 transition-colors"
+            onClick={() => setMonthOffset((n) => n - 1)}
+            className="rounded-lg border border-gray-700 p-1.5 text-gray-400 hover:text-white hover:border-gray-600 transition-colors"
           >
-            Today
+            <ChevronLeft className="w-4 h-4" />
           </button>
-        )}
-      </div>
-
-      {/* grid */}
-      <div className="grid grid-cols-7 gap-1.5 relative">
-        {/* column headers */}
-        {weekDays.map((day, i) => {
-          const isToday = sameDay(day, today);
-          return (
-            <div key={i} className="text-center pb-1">
-              <p className={`text-xs font-medium ${isToday ? 'text-blue-400' : 'text-gray-500'}`}>
-                {DAYS_SHORT[i]}
-              </p>
-              <p className={`text-lg font-bold mt-0.5 leading-none ${isToday ? 'text-blue-400' : 'text-gray-300'}`}>
-                {day.getDate()}
-              </p>
-            </div>
-          );
-        })}
-
-        {/* day columns */}
-        {weekDays.map((day, i) => {
-          const daySchedules = schedules.filter((s) => scheduleOnDay(s, day));
-          const isToday = sameDay(day, today);
-          return (
-            <div
-              key={i}
-              className={`min-h-[120px] rounded-lg p-1.5 ${isToday ? 'bg-blue-950/30 border border-blue-900/40' : 'bg-gray-900/60 border border-gray-800'}`}
+          <span className="text-sm font-medium text-gray-200 min-w-[140px] text-center">{monthLabel}</span>
+          <button
+            onClick={() => setMonthOffset((n) => n + 1)}
+            className="rounded-lg border border-gray-700 p-1.5 text-gray-400 hover:text-white hover:border-gray-600 transition-colors"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+          {monthOffset !== 0 && (
+            <button
+              onClick={() => { setMonthOffset(0); selectDay(today); }}
+              className="text-xs text-blue-400 hover:text-blue-300 transition-colors"
             >
-              {daySchedules.length === 0 && (
-                <p className="text-[10px] text-gray-700 text-center mt-4">—</p>
-              )}
-              {daySchedules.map((s) => (
-                <ScheduleBlock
-                  key={s.id}
-                  schedule={s}
-                  onClick={(sch) => setSelected(selected?.id === sch.id ? null : sch)}
-                />
-              ))}
-            </div>
-          );
-        })}
+              Today
+            </button>
+          )}
+        </div>
+
+        {/* weekday headers */}
+        <div className="grid grid-cols-7 gap-1.5">
+          {DOW_LABELS.map((d) => (
+            <p key={d} className="text-center text-xs font-medium text-gray-500 pb-1">{d}</p>
+          ))}
+        </div>
+
+        {/* day cells */}
+        <div className="grid grid-cols-7 gap-1.5">
+          {gridDays.map((day, i) => {
+            const inMonth      = day.getMonth() === viewMonth.getMonth();
+            const isToday      = sameDay(day, today);
+            const isSelected   = sameDay(day, selectedDay);
+            const cellSchedules = schedules.filter((s) => scheduleOnDay(s, day));
+            const dots          = cellSchedules.slice(0, 4);
+            return (
+              <button
+                key={i}
+                onClick={() => selectDay(day)}
+                className={`min-h-[64px] rounded-lg p-1.5 text-left transition-colors ${
+                  isSelected ? 'bg-blue-950/50 border border-blue-500'
+                    : isToday ? 'bg-blue-950/30 border border-blue-900/40'
+                    : 'bg-gray-900/60 border border-gray-800 hover:border-gray-700'
+                } ${!inMonth ? 'opacity-40' : ''}`}
+              >
+                <p className={`text-xs font-medium ${isToday ? 'text-blue-400' : 'text-gray-300'}`}>
+                  {day.getDate()}
+                </p>
+                {dots.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-0.5 mt-1.5">
+                    {dots.map((s) => (
+                      <span
+                        key={s.id}
+                        className="w-1.5 h-1.5 rounded-full shrink-0"
+                        style={{ backgroundColor: hashColor(s.playlist.id) }}
+                      />
+                    ))}
+                    {cellSchedules.length > dots.length && (
+                      <span className="text-[9px] text-gray-500 leading-none">
+                        +{cellSchedules.length - dots.length}
+                      </span>
+                    )}
+                  </div>
+                )}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {/* detail panel */}
-      {selected && (
-        <div ref={panelRef} className="mt-2">
+      {/* side panel — selected day's schedules */}
+      <div className="w-full lg:w-80 shrink-0">
+        {selectedSchedule ? (
           <DetailPanel
-            schedule={selected}
+            schedule={selectedSchedule}
             screens={screens}
             groups={groups}
             isAdmin={isAdmin}
-            onDelete={(id) => { onDelete(id); setSelected(null); }}
+            onDelete={(id) => { onDelete(id); setSelectedSchedule(null); }}
             deletePending={deletePending}
             deleteError={deleteError}
-            onClose={() => setSelected(null)}
+            onClose={() => setSelectedSchedule(null)}
           />
-        </div>
-      )}
+        ) : (
+          <div className="rounded-xl border border-gray-700 bg-gray-900 shadow-2xl p-5 space-y-3">
+            <p className="text-sm font-semibold text-white">
+              {selectedDay.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}
+            </p>
+            {daySchedules.length === 0 ? (
+              <p className="text-sm text-gray-500">No schedules on this day.</p>
+            ) : (
+              <div className="space-y-2">
+                {daySchedules.map((s) => (
+                  <DayEventCard key={s.id} schedule={s} onClick={() => setSelectedSchedule(s)} />
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
