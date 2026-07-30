@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { trpc } from '@/lib/trpc-client';
-import { Calendar, List, Plus, Trash2, ChevronLeft, ChevronRight, X, Monitor, Layers } from 'lucide-react';
+import { Calendar, List, Plus, Trash2, ChevronLeft, ChevronRight, X, Monitor, Layers, AlertTriangle } from 'lucide-react';
 import { useSession } from 'next-auth/react';
 import { ConfirmButton } from '@/components/ui/ConfirmButton';
 
@@ -72,9 +72,43 @@ function scheduleOnDay(s: Schedule, day: Date): boolean {
 type ScreenRow = { id: string; name: string; group: { id: string; name: string } | null };
 type GroupRow  = { id: string; name: string };
 
+// ─── conflict detection ───────────────────────────────────────────────────────
+// Two schedules conflict on a day when priority ties leave it ambiguous which
+// one should actually play: same priority, overlapping time window, overlapping
+// target screens.
+
+function resolveScreenSet(s: Schedule, screens: ScreenRow[]): Set<string> | 'ALL' {
+  if (s.screenIds.length === 0 && s.groupIds.length === 0) return 'ALL';
+  const set = new Set(s.screenIds);
+  for (const screen of screens) {
+    if (screen.group && s.groupIds.includes(screen.group.id)) set.add(screen.id);
+  }
+  return set;
+}
+
+function targetsOverlap(a: Schedule, b: Schedule, screens: ScreenRow[]): boolean {
+  const setA = resolveScreenSet(a, screens);
+  const setB = resolveScreenSet(b, screens);
+  if (setA === 'ALL' || setB === 'ALL') return true;
+  for (const id of setA) if (setB.has(id)) return true;
+  return false;
+}
+
+function timesOverlap(a: Schedule, b: Schedule): boolean {
+  const aStart = a.startTime ?? '00:00', aEnd = a.endTime ?? '24:00';
+  const bStart = b.startTime ?? '00:00', bEnd = b.endTime ?? '24:00';
+  return aStart < bEnd && bStart < aEnd;
+}
+
+function schedulesConflict(a: Schedule, b: Schedule, day: Date, screens: ScreenRow[]): boolean {
+  if (a.id === b.id || !a.isActive || !b.isActive || a.priority !== b.priority) return false;
+  if (!scheduleOnDay(a, day) || !scheduleOnDay(b, day)) return false;
+  return timesOverlap(a, b) && targetsOverlap(a, b, screens);
+}
+
 // ─── day event card (side panel list item) ───────────────────────────────────
 
-function DayEventCard({ schedule, onClick }: { schedule: Schedule; onClick: () => void }) {
+function DayEventCard({ schedule, onClick, hasConflict }: { schedule: Schedule; onClick: () => void; hasConflict?: boolean }) {
   const color = hashColor(schedule.playlist.id);
   const label = schedule.name || schedule.playlist.name;
   const time  = schedule.startTime
@@ -87,9 +121,12 @@ function DayEventCard({ schedule, onClick }: { schedule: Schedule; onClick: () =
       style={{ borderLeftColor: color, opacity: schedule.isActive ? 1 : 0.4 }}
       className="w-full text-left rounded-lg bg-gray-800 border border-gray-700 border-l-4 px-3 py-2 hover:bg-gray-700 transition-colors"
     >
-      <p className={`text-sm font-medium text-white leading-tight truncate ${!schedule.isActive ? 'line-through' : ''}`}>
-        {label}
-      </p>
+      <div className="flex items-center gap-1.5 min-w-0">
+        <p className={`text-sm font-medium text-white leading-tight truncate ${!schedule.isActive ? 'line-through' : ''}`}>
+          {label}
+        </p>
+        {hasConflict && <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />}
+      </div>
       <p className="text-xs text-gray-400 mt-0.5">{time}</p>
     </button>
   );
@@ -106,6 +143,7 @@ function DetailPanel({
   deletePending,
   deleteError,
   onClose,
+  conflicts,
 }: {
   schedule: Schedule;
   screens: ScreenRow[];
@@ -115,6 +153,7 @@ function DetailPanel({
   deletePending: boolean;
   deleteError?: string | null;
   onClose: () => void;
+  conflicts?: Schedule[];
 }) {
   const screenMap = Object.fromEntries(screens.map((s) => [s.id, s.name]));
   const groupMap  = Object.fromEntries(groups.map((g) => [g.id, g.name]));
@@ -132,6 +171,16 @@ function DetailPanel({
           <X className="w-4 h-4" />
         </button>
       </div>
+
+      {conflicts && conflicts.length > 0 && (
+        <div className="rounded-lg border border-amber-900/50 bg-amber-950/30 p-2.5 flex items-start gap-2">
+          <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+          <p className="text-xs text-amber-300">
+            Same priority, overlapping time and screens as{' '}
+            {conflicts.map((c) => c.name || c.playlist.name).join(', ')} on this day.
+          </p>
+        </div>
+      )}
 
       <div className="space-y-1.5 text-xs">
         <Row label="Playlist"    value={schedule.playlist.name} />
@@ -238,6 +287,9 @@ function CalendarView({
     .filter((s) => scheduleOnDay(s, selectedDay))
     .sort((a, b) => (a.startTime ?? '').localeCompare(b.startTime ?? ''));
 
+  const conflictsFor = (s: Schedule) =>
+    daySchedules.filter((o) => schedulesConflict(s, o, selectedDay, screens));
+
   return (
     <div className="flex flex-col lg:flex-row gap-4">
       {/* month grid */}
@@ -282,6 +334,7 @@ function CalendarView({
             const isSelected   = sameDay(day, selectedDay);
             const cellSchedules = schedules.filter((s) => scheduleOnDay(s, day));
             const dots          = cellSchedules.slice(0, 4);
+            const hasConflict   = cellSchedules.some((s) => cellSchedules.some((o) => schedulesConflict(s, o, day, screens)));
             return (
               <button
                 key={i}
@@ -292,9 +345,12 @@ function CalendarView({
                     : 'bg-gray-900/60 border border-gray-800 hover:border-gray-700'
                 } ${!inMonth ? 'opacity-40' : ''}`}
               >
-                <p className={`text-xs font-medium ${isToday ? 'text-blue-400' : 'text-gray-300'}`}>
-                  {day.getDate()}
-                </p>
+                <div className="flex items-center justify-between gap-1">
+                  <p className={`text-xs font-medium ${isToday ? 'text-blue-400' : 'text-gray-300'}`}>
+                    {day.getDate()}
+                  </p>
+                  {hasConflict && <AlertTriangle className="w-3 h-3 text-amber-400 shrink-0" />}
+                </div>
                 {dots.length > 0 && (
                   <div className="flex flex-wrap items-center gap-0.5 mt-1.5">
                     {dots.map((s) => (
@@ -329,6 +385,7 @@ function CalendarView({
             deletePending={deletePending}
             deleteError={deleteError}
             onClose={() => setSelectedSchedule(null)}
+            conflicts={conflictsFor(selectedSchedule)}
           />
         ) : (
           <div className="rounded-xl border border-gray-700 bg-gray-900 shadow-2xl p-5 space-y-3">
@@ -340,7 +397,12 @@ function CalendarView({
             ) : (
               <div className="space-y-2">
                 {daySchedules.map((s) => (
-                  <DayEventCard key={s.id} schedule={s} onClick={() => setSelectedSchedule(s)} />
+                  <DayEventCard
+                    key={s.id}
+                    schedule={s}
+                    onClick={() => setSelectedSchedule(s)}
+                    hasConflict={conflictsFor(s).length > 0}
+                  />
                 ))}
               </div>
             )}
