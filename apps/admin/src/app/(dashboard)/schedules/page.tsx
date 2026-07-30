@@ -125,7 +125,12 @@ function DayEventCard({ schedule, onClick, hasConflict }: { schedule: Schedule; 
         <p className={`text-sm font-medium text-white leading-tight truncate ${!schedule.isActive ? 'line-through' : ''}`}>
           {label}
         </p>
-        {hasConflict && <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />}
+        {hasConflict && (
+          <>
+            <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
+            <span className="sr-only">Conflicts with another schedule</span>
+          </>
+        )}
       </div>
       <p className="text-xs text-gray-400 mt-0.5">{time}</p>
     </button>
@@ -349,7 +354,12 @@ function CalendarView({
                   <p className={`text-xs font-medium ${isToday ? 'text-blue-400' : 'text-gray-300'}`}>
                     {day.getDate()}
                   </p>
-                  {hasConflict && <AlertTriangle className="w-3 h-3 text-amber-400 shrink-0" />}
+                  {hasConflict && (
+                    <>
+                      <AlertTriangle className="w-3 h-3 text-amber-400 shrink-0" aria-hidden="true" />
+                      <span className="sr-only">Has a conflicting schedule</span>
+                    </>
+                  )}
                 </div>
                 {dots.length > 0 && (
                   <div className="flex flex-wrap items-center gap-0.5 mt-1.5">
