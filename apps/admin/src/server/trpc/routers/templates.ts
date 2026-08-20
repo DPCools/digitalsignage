@@ -61,7 +61,7 @@ export const templatesRouter = router({
       })
     ),
 
-  update: tenantProcedure
+  update: adminProcedure
     .input(z.object({
       id: z.string(),
       name: z.string().min(1).optional(),
@@ -103,7 +103,7 @@ export const templatesRouter = router({
           templateId: input.templateId,
           metadata: { variableValues: input.variableValues },
           duration: input.duration,
-          status: 'APPROVED',
+          status: process.env.CONTENT_APPROVAL_REQUIRED === 'true' ? 'PENDING' : 'APPROVED',
           uploadedBy: ctx.session.user.id,
         },
       });
